@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Astyanax Genome Browser</title>
+<meta name="claude:search" content="A genome browser for the Mexican tetra, Astyanax mexicanus. It shows every protein-coding gene of the AstMex3 surface reference with the Tinaja, Molino and Pachon cavefish genomes aligned base by base, so each SNP and indel between them is marked on the gene map and in the sequence. Tools read mRNA, CDS and protein sequences for all four fish, design PCR primers that work in every population, and list SpCas9 CRISPR guides. A cavefish comparative genomics site.">
+
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE: a quiet bench genome browser with wet-lab design tools (primers, CRISPR guides); clinical, exact.
+   IDEA: a sequencing gel / alignment printout: one reference strand with the two cave genomes marked against it.
+   PICTURE: the gene map with surface exons and Tinaja / Molino difference tracks, then the base-level sequence.
+   COLOUR and TYPE: white ground, deep water blue for surface, amber for Tinaja, violet for Molino; IBM Plex Sans + Plex Mono.
+   LAYOUT: search rail left, gene record right (header, map, primer finder, sequence); stacks below 900px. */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0f1419);--panel:light-dark(#f4f6f8,#171e26);--ink:light-dark(#111820,#e4e9ef);--mute:light-dark(#5a6673,#93a0ae);
+--line:light-dark(#dde3e9,#2a3440);--sf:light-dark(#145a7a,#5fb3d9);--sf2:light-dark(#d7e9f2,#16384a);
+--ti:light-dark(#c26a00,#f2a33a);--mo:light-dark(#6d3fc8,#b294f5);--pa:light-dark(#2f8f46,#6fcf86);--both:light-dark(#c0263a,#ff6b7d);--gap:light-dark(#e6e9ec,#26303b);
+--pr:light-dark(#0d7a4f,#4fd39a);--pam:light-dark(#e3c2c6,#5c4247);--cpg:light-dark(#d4a017,#e8c34a);--cpgd:light-dark(#8a6400,#e8c34a);--sy-gene:light-dark(#4b5563,#a3adb8);--sy-col:light-dark(#9aa5b1,#5d6b7a);--sy-inv:light-dark(#0b9ea6,#3fd0d8);--prbg:light-dark(#d5f2e5,#123d2c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 'IBM Plex Sans',system-ui,sans-serif;overflow-x:clip}
+h1{font-size:20px;margin:0;font-weight:600}h2{font-size:30px;line-height:1.1;margin:0;font-weight:600}h3{font-size:16px;margin:0 0 8px;font-weight:600}
+.app{display:grid;grid-template-columns:300px minmax(0,1fr);min-height:100vh}
+.rail{border-right:1px solid var(--line);background:var(--panel);padding:16px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:10px}
+.rail p{margin:0;color:var(--mute);font-size:13px}
+input,select,button{font:inherit;font-size:16px;color:var(--ink)}
+input[type=search],input[type=number],input[type=text],select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);min-height:44px}
+input:focus-visible,select:focus-visible,button:focus-visible,.hit:focus-visible{outline:2px solid var(--sf);outline-offset:1px}
+.hits{overflow:auto;flex:1;margin:0 -16px;border-top:1px solid var(--line)}
+.hit{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:9px 16px;cursor:pointer;min-height:44px}
+.hit:hover,.hit[aria-current=true]{background:var(--sf2)}.hit b{font-weight:600}.hit small{display:block;color:var(--mute);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+main{padding:clamp(16px,3vw,36px);display:flex;flex-direction:column;gap:22px;max-width:1240px}
+.sub{color:var(--mute);margin:6px 0 0}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chip{border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-size:13px;background:var(--panel)}
+.chip i{font-style:normal;font-weight:600}.chip.t{border-left:4px solid var(--ti)}.chip.m{border-left:4px solid var(--mo)}.chip.p{border-left:4px solid var(--pa)}.chip.s{border-left:4px solid var(--sf)}
+.card{border:1px solid var(--line);border-radius:8px;padding:16px;background:var(--bg)}
+.fig{position:relative;height:170px}.fig svg{position:absolute;inset:0;width:100%;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mute);margin-top:8px}
+.legend .sy-out{outline:0!important}.legend .sy-out::before{box-shadow:inset 0 0 0 1.5px var(--mute)}
+.legend span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:5px;vertical-align:-2px;background:var(--c)}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;align-items:end}
+.form label{font-size:13px;color:var(--mute);display:flex;flex-direction:column;gap:4px}
+.seg{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;min-height:44px}
+.seg label{flex:1;white-space:nowrap;flex-direction:row;align-items:center;justify-content:center;gap:6px;color:var(--ink);font-size:15px;cursor:pointer;padding:0 8px}
+.seg label:has(input:checked){background:var(--sf);color:#fff}.seg input{accent-color:var(--sf)}
+.chk{flex-direction:row!important;align-items:center;gap:8px!important;color:var(--ink)!important;font-size:14px!important;min-height:44px}
+.btn{background:var(--sf);color:#fff;border:0;border-radius:6px;padding:0 18px;min-height:44px;font-weight:600;cursor:pointer}
+.btn.ghost{background:none;color:var(--sf);border:1px solid var(--line);font-weight:500;font-size:14px;min-height:36px;padding:0 10px}
+.scroll{overflow-x:auto}.gtab{max-height:520px;overflow:auto}
+.aln{font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:13px;line-height:1.6;white-space:pre;overflow:auto;max-height:480px;border:1px solid var(--line);border-radius:6px;padding:10px 12px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-weight:600;color:var(--mute);font-size:13px}td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.pick{cursor:pointer}tr.pick:hover,tr.pick.on{background:var(--prbg)}
+code,.mono{font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:13px}
+.seq{font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:13px;line-height:1.75;overflow-x:auto}
+.blk{margin:0 0 14px}.blk h4{margin:0 0 4px;font:500 13px 'IBM Plex Sans',system-ui,sans-serif;color:var(--mute)}
+.row{white-space:pre}.row .p{color:var(--mute);display:inline-block;width:8.5em;text-align:right;margin-right:10px;user-select:none}
+.ex{background:var(--sf2)}.rp{color:var(--mute)}.g{background:repeating-linear-gradient(135deg,var(--gap) 0 3px,transparent 3px 6px)}
+.vt{background:var(--ti);color:#fff}.vm{background:var(--mo);color:#fff}.vp{background:var(--pa);color:#fff}.vb{background:var(--both);color:#fff}
+.ins{box-shadow:inset 2px 0 0 var(--both)}.seq .exnav,.seq>.note,.seq .exc{font-family:'IBM Plex Sans',system-ui,sans-serif}
+.exnav{display:flex;gap:6px;align-items:center}.exnav>.btn{flex:none;font-size:20px;min-width:44px;min-height:44px}.exnav>.btn:disabled{opacity:.35;cursor:default}
+.exchips{display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x proximity;padding:4px 2px;flex:1;scrollbar-width:thin}
+.exc{flex:none;scroll-snap-align:center;border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:0 14px;min-height:38px;cursor:pointer;font-size:14px;white-space:nowrap}
+.exc[aria-pressed=true]{background:var(--sf);border-color:var(--sf);color:#fff;font-weight:600}
+.cpg{text-decoration:underline 2px var(--cpg);text-underline-offset:3px}.tata{outline:1.5px dashed var(--ink);outline-offset:-1px}.tss{color:var(--cpgd);font-family:'IBM Plex Sans',system-ui,sans-serif;font-size:12px;font-weight:600}
+.exm{color:var(--sf);font-family:'IBM Plex Sans',system-ui,sans-serif;font-size:12px;font-weight:600}.pf{outline:2px solid var(--pr);outline-offset:-1px;background:var(--prbg)}.pam{background:var(--pam);color:light-dark(#4a2a2f,#f0dadd);font-weight:600}
+.note{font-size:13px;color:var(--mute);margin:8px 0 0}
+.ctxbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:6px}
+.fig.chr{height:86px}#map{height:215px}.fig.nb{height:180px;transition:none}.fig.syn{height:400px}
+.nbl{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:4px 24px;margin-top:10px;font-size:14px}
+.nbl a{color:var(--ink);text-decoration:none;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);min-height:36px;align-items:baseline}
+.nbl a:hover b{color:var(--sf)}.nbl small{color:var(--mute);white-space:nowrap;font-variant-numeric:tabular-nums}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:-4px 0 14px;overflow-x:auto}
+.tabs button{background:none;border:0;border-bottom:3px solid transparent;padding:10px 14px;min-height:44px;cursor:pointer;color:var(--mute);font-weight:500;white-space:nowrap}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--sf)}
+.cps{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}.cps b{font-size:13px;width:5.5em}
+.ok{color:var(--pr);font-weight:600}.bad{color:var(--both);font-weight:600}
+.empty{color:var(--mute);padding:40px 0}
+.stat{display:flex;flex-wrap:wrap;gap:24px;margin-top:14px}.stat div{font-size:13px;color:var(--mute)}.stat b{display:block;font-size:22px;color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+@media(max-width:900px){.app{grid-template-columns:1fr}.rail{position:static;height:auto;max-height:55vh;border-right:0;border-bottom:1px solid var(--line)}}
+@media(max-width:600px){h2{font-size:24px}.row .p{width:6em}table{font-size:13px}}
+</style></head><body>
+<div class="app">
+<aside class="rail">
+  <h1>Astyanax genome browser</h1>
+  <p>AstMex3 surface reference, with the Tinaja, Molino and Pachón cave genomes aligned base by base.</p>
+  <input id="q" type="search" placeholder="Gene symbol, name or GeneID" aria-label="Search genes" autocomplete="off">
+  <select id="flt" aria-label="Filter">
+    <option value="all">All protein-coding genes</option>
+    <option value="cons">Well covered in all three caves (exons ≥95%)</option>
+    <option value="diff">Most exonic differences</option>
+    <option value="nf">Not on the same chromosome in a cave</option>
+  </select>
+  <p id="cnt">Loading index…</p>
+  <div class="hits" id="hits" role="list"></div>
+</aside>
+<main id="main"><div class="empty" id="welcome">Loading…</div></main>
+</div>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function unz(url){const r=await fetch(url);if(!r.ok)throw new Error(url+' '+r.status);const o=await r.json();
+  const b=Uint8Array.from(atob(o.z),c=>c.charCodeAt(0));const s=new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'));return JSON.parse(await new Response(s).text())}
+const ST={same_chr:'Same chromosome',relocated:'Relocated',relocated_overlaps_other:'Relocated, low confidence',placed_from_unplaced:'Placed',placed_from_unplaced_overlaps_other:'Placed, low confidence',not_found:'Not found'};
+let IDX=[],cur=null,shards={},picked=null,pairs=[];
+// ---------- index & search ----------
+const F={id:0,sym:1,desc:2,chr:3,s:4,e:5,str:6,sid:7,exbp:8,tN:9,tC:10,mN:11,mC:12,tS:13,mS:14,tL:15,mL:16,pN:17,pC:18,pS:19,pL:20};
+const CAVES=[['t','Tinaja','var(--ti)'],['m','Molino','var(--mo)'],['p','Pachón','var(--pa)']],CN={t:'Tinaja',m:'Molino',p:'Pachón'};
+function listHits(){
+  const q=$('#q').value.trim().toLowerCase(),f=$('#flt').value;
+  let r=IDX;
+  if(q)r=r.filter(g=>g[1].toLowerCase().includes(q)||g[2].toLowerCase().includes(q)||g[0]===q);
+  if(f==='cons')r=r.filter(g=>g[F.tC]>=95&&g[F.mC]>=95&&g[F.pC]>=95);
+  if(f==='nf')r=r.filter(g=>g[F.tS]!=='same_chr'||g[F.mS]!=='same_chr'||g[F.pS]!=='same_chr');
+  if(q)r=[...r].sort((a,b)=>(b[1].toLowerCase()===q)-(a[1].toLowerCase()===q)||(b[1].toLowerCase().startsWith(q))-(a[1].toLowerCase().startsWith(q))||a[1].length-b[1].length);
+  if(f==='diff')r=[...r].sort((a,b)=>(b[F.tN]+b[F.mN]+b[F.pN])/Math.max(b[F.exbp],1)-(a[F.tN]+a[F.mN]+a[F.pN])/Math.max(a[F.exbp],1));
+  // genes much used in Astyanax cavefish work: pigment loss, eye degeneration, metabolism, behaviour
+  const REP=['oca2','mc1r','mitfa','asip1','shha','pax6a','rx3','crybb1','pde6c','hsp90aa1.1','insra','mao','hcrt','per2','npy'];let shown;
+  if(!q&&f==='all'){shown=REP.map(x=>IDX.find(g=>g[1]===x)).filter(Boolean);$('#cnt').textContent=`${IDX.length.toLocaleString()} genes. Cavefish examples below; search to find any gene.`}
+  else if(!q){shown=r.slice(0,3);$('#cnt').textContent=`${r.length.toLocaleString()} genes match this filter (top 3 shown; search to narrow).`}
+  else{shown=r.slice(0,50);$('#cnt').textContent=r.length.toLocaleString()+(r.length===1?' match':' matches')+(r.length>50?' (showing 50)':'')}
+  $('#hits').innerHTML=shown.map(g=>`<button class="hit" role="listitem" data-id="${esc(g[0])}" aria-current="${cur&&cur[0]===g[0]}"><b>${esc(g[1])}</b> <span class="mono" style="color:var(--mute)">chr${g[3]}</span><small>${esc(g[2])}</small></button>`).join('');
+}
+$('#q').addEventListener('input',listHits);$('#flt').addEventListener('change',listHits);
+$('#hits').addEventListener('click',e=>{const b=e.target.closest('.hit');if(b)location.hash='g'+b.dataset.id});
+window.addEventListener('hashchange',route);
+function route(){const m=location.hash.match(/^#g(\d+)$/);const g=m&&IDX.find(x=>x[0]===m[1]);if(g)openGene(g);else if(!cur)welcome()}
+function welcome(){$('#main').innerHTML=`<div class="card"><h2>Surface fish and cavefish genomes, gene by gene</h2>
+<p class="sub">Pick a gene on the left. Its exons (with 300 bp of flanking intron), 10 kb upstream of each transcript start and 1 kb downstream are shown on the AstMex3 surface reference, with every SNP and indel found in the Tinaja and Molino (AstMex3) and Pachón (AMEX_1.1) assemblies marked. Each gene also has tools to copy mRNA, CDS and protein sequences for all four fish, design primers that work in surface fish and all three cave populations.</p>
+<p class="note">${IDX.length.toLocaleString()} protein-coding genes on the 25 chromosomes. Try <a href="#g${esc((IDX.find(g=>g[1]==='oca2')||IDX[0])[0])}">oca2</a>, a classic cavefish pigmentation gene.</p></div>`}
+// ---------- gene view ----------
+async function openGene(g){
+  cur=g;picked=null;pairs=[];listHits();
+  $('#main').innerHTML=`<div class="empty">Loading ${esc(g[1])}…</div>`;
+  if(!shards[g[F.sid]])shards[g[F.sid]]=await unz('data/'+g[F.sid]+'.json');
+  const d=geneData(shards[g[F.sid]],g[0]);if(cur!==g)return;
+  g.d=d;prep(g);g.prom=promoters(g);render(g);
+}
+// Shards are "pooled": each stretch of sequence and each cave difference is stored once per shard and
+// every gene points into the pool (see browser_build/build_site_data.py, unpool() is the Python mirror).
+// geneData rebuilds one gene's {tx, segs, v:{t,m,p:{gaps,var}}}; older per-gene shards are used as they are.
+function geneData(S,gid){
+  if(!S.pool)return S[gid];
+  const C=S._c||(S._c={});if(C[gid])return C[gid];
+  if(!S._ev){const st=S.pool.map(x=>x[0]);
+    const base=p=>{let lo=0,hi=st.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(st[m]<=p)lo=m;else hi=m-1}const q=S.pool[lo];return p<=q[1]?q[2][p-q[0]]:''};
+    S._base=base;let pos=0;S._ev={};const all=[];
+    for(const e of S.var){pos+=e[0];const kind=e[1];let ref;
+      if(e.length>4)ref=e[4];else if(kind==='I')ref='';else{const n=kind==='D'?e[2]:1;ref='';for(let i=0;i<n;i++)ref+=base(pos+i);ref=ref.toUpperCase()}
+      all.push([pos,kind,ref,kind==='D'?'':e[2],e[3]])}
+    ['t','m','p'].forEach((k,bit)=>{const l=all.filter(e=>e[4]>>bit&1).map(e=>e.slice(0,4));S._ev[k]={l,pos:l.map(e=>e[0])}})}
+  const lb=(arr,x)=>{let lo=0,hi=arr.length;while(lo<hi){const m=(lo+hi)>>1;if(arr[m]<x)lo=m+1;else hi=m}return lo};
+  const G=S.genes[gid];if(!G)return undefined;
+  const segs=G.iv.map(([a,b])=>{const q=S.pool.find(x=>x[0]<=a&&b<=x[1]);return [a,b,q[2].slice(a-q[0],b-q[0]+1)]});
+  const v={};for(const k of['t','m','p']){const gl=S.gaps[k],E=S._ev[k],gp=[],vr=[];
+    for(const [a,b] of G.iv){for(const [x,y] of gl)if(y>=a&&x<=b)gp.push([Math.max(a,x),Math.min(b,y)]);
+      for(let i=lb(E.pos,a);i<E.l.length&&E.pos[i]<=b;i++)vr.push(E.l[i])}
+    v[k]={gaps:gp,var:vr}}
+  return C[gid]={tx:G.tx,segs,v};
+}
+function prep(g){
+  // per-position lookup of differences and gaps, keyed by surface position
+  const d=g.d;d.mark={};d.ins={};
+  for(const k of['t','m','p']){
+    for(const [a,b] of d.v[k].gaps)for(let p=a;p<=b;p++)(d.mark[p]??={})[k]='gap';
+    for(const [p,kind,ref,alt] of d.v[k].var){
+      if(kind==='I'){(d.ins[p]??={})[k]=alt;continue}
+      for(let i=0;i<Math.max(ref.length,1);i++)(d.mark[p+i]??={})[k]=kind==='S'?'S:'+alt:'D';
+    }
+  }
+}
+function promoters(g){
+  // predicted promoters: -1000..+200 around each distinct transcript start site (TSS), in transcription orientation
+  const d=g.d,plus=g[6]!=='-',B=g.B||(g.B=baseAt(d)),groups=[];
+  for(const t of d.tx){if(!t.ex.length)continue;const tss=plus?Math.min(...t.ex.map(e=>e[0])):Math.max(...t.ex.map(e=>e[1]));
+    const gr=groups.find(x=>Math.abs(x.tss-tss)<=50);if(gr)gr.txs.push(t.acc);else groups.push({tss,txs:[t.acc]})}
+  groups.sort((x,y)=>plus?x.tss-y.tss:y.tss-x.tss);
+  return groups.map((P,i)=>{const a=plus?P.tss-1000:P.tss-200,b=plus?P.tss+200:P.tss+1000;
+    let seq='';for(let p=a;p<=b;p++)seq+=(B[p]||'N');if(!plus)seq=rc(seq.toUpperCase());else seq=seq.toUpperCase();
+    const toG=i2=>plus?a+i2:b-i2; // index in promoter string -> surface position
+    // CpG islands (Gardiner-Garden & Frommer): 200 bp windows with GC >= 50% and CpG obs/exp >= 0.6, merged
+    const W=200,isl=[];let cur=null;
+    for(let s0=0;s0+W<=seq.length;s0+=5){const w=seq.substr(s0,W),c=(w.match(/C/g)||[]).length,gg=(w.match(/G/g)||[]).length,cg=(w.match(/CG/g)||[]).length,gc=(c+gg)/W,oe=c&&gg?cg*W/(c*gg):0;
+      if(gc>=.5&&oe>=.6){if(cur&&s0<=cur[1])cur[1]=s0+W;else{cur=[s0,s0+W];isl.push(cur)}}}
+    const gcAll=((seq.match(/[GC]/g)||[]).length/seq.length),cAll=(seq.match(/C/g)||[]).length,gAll=(seq.match(/G/g)||[]).length,oeAll=cAll&&gAll?(seq.match(/CG/g)||[]).length*seq.length/(cAll*gAll):0;
+    // TATA box: TATAWAWR starting 45..15 bp upstream of the TSS (index 1000 = +1)
+    const tata=[];const re=/TATA[AT]A[AT][AG]/g;let m;while((m=re.exec(seq))){const rel=m.index-1000;if(rel>=-45&&rel<=-15)tata.push({rel,seq:m[0],i:m.index})}
+    const gset=new Set(),cpgSet=new Set(),tataSet=new Set();
+    for(const [x,y] of isl)for(let k=x;k<y;k++)cpgSet.add(toG(k));
+    for(const t of tata)for(let k=t.i;k<t.i+8;k++)tataSet.add(toG(k));
+    return {no:i+1,tss:P.tss,txs:P.txs,a,b,seq,isl,gc:gcAll,oe:oeAll,tata,cpgSet,tataSet,toG};
+  });
+}
+function safe(d,p){const m=d.mark[p];if(m&&(m.t||m.m||m.p))return false;const i=d.ins[p],j=d.ins[p-1];return !(i||j)}
+function baseAt(d){const o={};for(const [a,b,s] of d.segs)for(let i=0;i<s.length;i++)o[a+i]=s[i];return o}
+function locTxt(l,s){if(!l)return 'no placement found';return `${esc(l[0])}:${(+l[1]).toLocaleString()}–${(+l[2]).toLocaleString()}`}
+function render(g){
+  const d=g.d,tx=d.tx;
+  $('#main').innerHTML=`
+  <section><h2>${esc(g[1])}</h2><p class="sub">${esc(g[2])} · GeneID ${esc(g[0])} · surface chr${g[3]}:${g[4].toLocaleString()}–${g[5].toLocaleString()} (${g[6]} strand)</p>
+  <div class="chips"><span class="chip s"><i>Surface</i> RefSeq annotation, ${tx.length} transcript${tx.length>1?'s':''}</span>
+  <span class="chip t"><i>Tinaja</i> ${ST[g[F.tS]]||g[F.tS]} · ${locTxt(g[F.tL])}</span>
+  <span class="chip m"><i>Molino</i> ${ST[g[F.mS]]||g[F.mS]} · ${locTxt(g[F.mL])}</span>
+  <span class="chip p"><i>Pachón</i> ${ST[g[F.pS]]||g[F.pS]} · ${locTxt(g[F.pL])}</span></div>
+  <div class="stat"><div><b>${g[F.exbp].toLocaleString()} bp</b>exonic sequence</div>
+  <div><b style="color:var(--ti)">${g[F.tN]}</b>exonic differences, Tinaja</div><div><b style="color:var(--mo)">${g[F.mN]}</b>exonic differences, Molino</div><div><b style="color:var(--pa)">${g[F.pN]}</b>exonic differences, Pachón</div>
+  <div><b>${g[F.tC]} / ${g[F.mC]} / ${g[F.pC]}%</b>exons aligned (Tinaja / Molino / Pachón)</div></div></section>
+  <section class="card"><div class="ctxbar"><h3 style="margin:0">Genomic context · surface chromosome ${g[3]}</h3>
+   <label class="chk" style="font-size:14px;color:var(--mute);display:flex;gap:8px;align-items:center;min-height:0">Window <select id="win" style="width:auto"><option value="100000">100 kb</option><option value="500000" selected>500 kb</option><option value="1000000">1 Mb</option><option value="5000000">5 Mb</option></select></label></div>
+  <div class="fig chr" id="chroms"><svg role="img" aria-label="The 25 chromosomes with the current gene marked"></svg></div>
+  <div class="fig nb" id="nbh"><svg role="img" aria-label="Neighbouring genes"></svg></div>
+  <div class="legend"><span style="--c:var(--both)">This gene</span><span style="--c:var(--sf)">Protein-coding (click to open)</span><span style="--c:var(--mute)">lncRNA</span><span style="--c:var(--line)">Pseudogene / small RNA</span></div>
+  <div class="nbl" id="nbl"></div>
+  <h3 style="margin:22px 0 4px">Cave synteny</h3>
+  <p class="note" style="margin:0 0 6px">The same window in each cave genome, centred on this gene's cave position. Ribbons join each gene to its place in the cave assembly. If this gene is reversed in a cave, that track is flipped (and labelled “shown reversed”) so the neighbourhoods line up; ribbon colours then show orientation relative to this gene.</p>
+  <div class="legend" style="margin:0 0 8px"><span style="--c:var(--both)">This gene</span><span style="--c:var(--sy-gene)">Neighbouring gene</span><span style="--c:var(--bg);outline:1px solid var(--mute)" class="sy-out">From elsewhere in the surface genome</span><span style="--c:var(--sy-col)">Same orientation relative to this gene</span><span style="--c:var(--sy-inv)">Inverted relative to this gene</span></div>
+  <div class="fig syn" id="syn"><svg role="img" aria-label="Synteny between surface and the three cave genomes"></svg></div>
+  <div class="note" id="synnote"></div></section>
+  <section class="card"><h3>Gene map</h3>
+  <label class="chk" style="font-size:14px;color:var(--mute);display:flex;gap:8px;align-items:center">Transcript
+   <select id="tx" style="max-width:420px">${tx.map((t,i)=>`<option value="${i}">${esc(t.acc)} ${esc(t.prod).slice(0,60)}</option>`).join('')}</select></label>
+  <div class="fig" id="map"><svg role="img" aria-label="Gene map with cave difference tracks"></svg></div>
+  <div class="legend"><span style="--c:color-mix(in srgb,var(--sf) 45%,var(--bg))">Exon, pale part = UTR</span><span style="--c:var(--sf)">Coding sequence (CDS)</span><span style="--c:var(--ti)">Tinaja difference</span><span style="--c:var(--mo)">Molino difference</span><span style="--c:var(--pa)">Pachón difference</span><span style="--c:var(--gap)">Not aligned (unverified)</span></div>
+  <p class="note">Drawn: exons ±300 bp, −1 kb to +200 bp around each transcript start, and 1 kb up/downstream of the gene (the full 10 kb 5′ region is in the sequence viewer below); breaks mark skipped sequence. Click the map to jump to that part of the sequence.</p></section>
+  <section class="card"><div class="tabs" role="tablist">
+   <button role="tab" data-tab="seqs" aria-selected="true">Sequences</button><button role="tab" data-tab="primers" aria-selected="false">Primer design</button><button role="tab" data-tab="crispr" aria-selected="false">CRISPR guides</button></div>
+  <div data-panel="seqs"><div id="seqtab"></div></div>
+  <div data-panel="primers" hidden><form class="form" id="pf">
+   <div style="grid-column:span 2"><span style="font-size:13px;color:var(--mute)">Template</span><div class="seg" role="radiogroup" aria-label="Template">
+    <label><input type="radio" name="mode" value="g" checked> Genomic DNA</label><label><input type="radio" name="mode" value="c"> cDNA</label></div></div>
+   <label>Product min (bp)<input type="number" id="pmin" value="200" min="50" max="5000"></label>
+   <label>Product max (bp)<input type="number" id="pmax" value="600" min="60" max="5000"></label>
+   <label>Optimal Tm (°C)<input type="number" id="topt" value="60" min="50" max="70" step="0.5"></label>
+   <label class="chk"><input type="checkbox" id="norep" checked> Avoid repeats (soft-masked)</label>
+   <label class="chk"><input type="checkbox" id="span"> cDNA: product must span an intron</label>
+   <label style="grid-column:span 2">Fixed forward primer 5′→3′ (optional)<input type="text" id="ffw" class="mono" placeholder="paste a sequence to force it" autocomplete="off" spellcheck="false"></label>
+   <label style="grid-column:span 2">Fixed reverse primer 5′→3′ (optional)<input type="text" id="frv" class="mono" placeholder="paste a sequence to force it" autocomplete="off" spellcheck="false"></label>
+   <button class="btn" type="submit">Find primers</button>
+  </form>
+  <div id="pres"><p class="note">Primers: 18–25 nt, GC 40–60%, G/C clamp, no runs over 4, ±3 °C of the optimum (SantaLucia nearest-neighbour Tm; 50 mM Na⁺, 1.5 mM Mg²⁺, 0.6 mM dNTP, 50 nM oligo, like Primer3 defaults). Every primer base must be aligned and identical in surface, Tinaja, Molino and Pachón. Check specificity with Primer-BLAST before ordering.</p>
+  <p class="note"><b style="color:var(--ink)">Fixed primer:</b> a pasted sequence is used as it is (its conservation in the caves is reported, not required) and the partner is designed to match its Tm; fix both to check an existing pair.</p></div></div>
+  <div data-panel="crispr" hidden><form class="form" id="cf">
+   <label>Guides in<select id="creg"><option value="cds">Coding sequence (CDS)</option><option value="ex">All exons (incl. UTRs)</option></select></label>
+   <label class="chk"><input type="checkbox" id="ccons" checked> Only guides identical in all four fish</label>
+   <label class="chk"><input type="checkbox" id="cfilt" checked> Only GC 30–80% and no TTTT</label>
+   <button class="btn" type="submit">Find guides</button>
+  </form><div id="cres"></div></div>
+  </section>
+  <section class="card"><h3>Sequence <span class="note" style="font-weight:400">surface + strand</span></h3>
+  <div class="legend" style="margin:0 0 10px"><span style="--c:var(--sf2)">Exon</span><span style="--c:var(--ti)">Tinaja</span><span style="--c:var(--mo)">Molino</span><span style="--c:var(--pa)">Pachón</span><span style="--c:var(--both)">Several caves (or insertion)</span><span style="--c:var(--gap)">Unverified</span><span style="--c:var(--prbg)">Selected primer or guide</span><span style="--c:var(--pam)">PAM of the selected guide</span><span style="--c:var(--cpg)">CpG island (underlined)</span><span style="--c:transparent;outline:1.5px dashed var(--ink)" class="sy-out">TATA box</span></div>
+  <p class="note" style="margin:-4px 0 10px"><b style="color:var(--ink)">ACGT</b> capitals are ordinary sequence; <span class="mono rp">acgt</span> small grey letters are repeats (transposable elements, simple repeats, low-complexity stretches) flagged by NCBI in the genome file. Both are real bases — the case only marks repetitiveness. Primers placed in repeats can bind many sites, so the primer finder skips them by default.</p>
+  <div class="seq" id="seq"></div></section>`;
+  const tsel=$('#tx');tsel.addEventListener('change',()=>{g.vi=null;g.custom=null;drawMap(g);drawSeq(g);seqTab(g)});
+  $('#pf').addEventListener('submit',e=>{e.preventDefault();findPrimers(g)});
+  $('#cf').addEventListener('submit',e=>{e.preventDefault();showGuides(g)});
+  document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-selected',x===b));document.querySelectorAll('[data-panel]').forEach(p=>p.hidden=p.dataset.panel!==b.dataset.tab)}));
+  seqTab(g);
+  $('#win').addEventListener('change',()=>drawCtx(g));
+  loadCtx().then(()=>{if(cur===g)drawCtx(g)}).catch(()=>{$('#nbl').textContent='Could not load genomic context.'});
+  const ro2=new ResizeObserver(()=>{if(CTX)drawCtx(g)});ro2.observe($('#nbh'));ro2.observe($('#chroms'));ro2.observe($('#syn'));
+  const ro=new ResizeObserver(()=>drawMap(g));ro.observe($('#map'));
+  $('#map').addEventListener('click',e=>{const r=$('#map').getBoundingClientRect();const p=g.xToPos&&g.xToPos(e.clientX-r.left);if(p){setViewAt(g,p);drawSeq(g);$('#seq').scrollIntoView({behavior:'smooth',block:'start'})}});
+  g.vi=null;g.custom=null;drawSeq(g);
+}
+function txSel(g){return g.d.tx[+($('#tx')?.value||0)]||g.d.tx[0]}
+function drawMap(g){
+  const s=$('#map svg');if(!s)return;const W=s.clientWidth,H=s.clientHeight,d=g.d,t=txSel(g);
+  const segs=coreSegs(g),GAP=10,tot=segs.reduce((a,x)=>a+x[1]-x[0]+1,0),avail=Math.max(W-GAP*(segs.length-1),50),k=avail/tot;
+  let x=0;const L=segs.map(([a,b])=>{const o={a,b,x,w:(b-a+1)*k};x+=o.w+GAP;return o});
+  const X=p=>{for(const o of L)if(p>=o.a&&p<=o.b)return o.x+(p-o.a)*k;return null};
+  g.xToPos=px=>{for(const o of L)if(px>=o.x&&px<=o.x+o.w)return Math.round(o.a+(px-o.x)/k);return null};
+  const yE=34,TR=[['t',92,'var(--ti)'],['m',136,'var(--mo)'],['p',180,'var(--pa)']];let h='';
+  h+=`<text x="0" y="14" font-size="12" fill="var(--mute)">Surface</text>${TR.map(([k,y,c])=>`<text x="0" y="${y-5}" font-size="12" fill="${c}">${CN[k]}</text>`).join('')}`;
+  for(const o of L){h+=`<rect x="${o.x}" y="${yE+9}" width="${Math.max(o.w,1)}" height="2" fill="var(--mute)"/>`;
+    for(const [,y] of TR)h+=`<rect x="${o.x}" y="${y}" width="${Math.max(o.w,1)}" height="14" fill="none" stroke="var(--line)"/>`}
+  for(const [a,b] of t.ex){const x1=X(a),x2=X(b);if(x1!=null)h+=`<rect x="${x1}" y="${yE+2}" width="${Math.max(x2-x1,1.5)}" height="16" fill="var(--sf)" opacity=".45"/>`}
+  for(const [a,b] of t.cds){const x1=X(a),x2=X(b);if(x1!=null)h+=`<rect x="${x1}" y="${yE-2}" width="${Math.max(x2-x1,1.5)}" height="24" fill="var(--sf)"/>`}
+  for(const [k2,y,c] of TR){
+    for(const [a,b] of d.v[k2].gaps){const x1=X(a),x2=X(b);if(x1!=null)h+=`<rect x="${x1}" y="${y}" width="${Math.max(x2-x1,1)}" height="14" fill="var(--gap)"/>`}
+    let last=-9;for(const v of d.v[k2].var){const xv=X(v[0]);if(xv==null||xv-last<1)continue;last=xv;h+=`<rect x="${xv}" y="${y}" width="${v[1]==='S'?1.2:2.4}" height="14" fill="${c}"/>`}
+  }
+  if(picked){for(const [a,b] of picked.gpos){const x1=X(a),x2=X(b);if(x1!=null)h+=`<rect x="${x1-1}" y="2" width="${Math.max(x2-x1,2)+2}" height="${H-4}" fill="var(--pr)" opacity=".35"/>`}}
+  s.innerHTML=h;
+}
+function seqViews(g){
+  // 5' region (10 kb upstream of the selected transcript's TSS to +200, holding its predicted promoter),
+  // then one view per exon (transcription order, ±300 bp of intron), then the 3' flank
+  const t=txSel(g),exS=[...t.ex].sort((x,y)=>x[0]-y[0]),N=exS.length,plus=g[6]!=='-';
+  const ex=exS.map((e,i)=>({no:plus?i+1:N-i,a:e[0]-300,b:e[1]+300,ea:e[0],eb:e[1]})).sort((x,y)=>x.no-y.no);
+  const tss=N?(plus?exS[0][0]:exS[N-1][1]):(plus?g[4]:g[5]),P5=(g.prom||[]).find(P=>Math.abs(P.tss-tss)<=50);
+  const v=[{label:"5′ region (10 kb)",a:plus?tss-10000:tss-200,b:plus?tss+200:tss+10000,prom:P5,five:true}];
+  for(const e of ex)v.push({label:'Exon '+e.no,no:e.no,a:e.a,b:e.b,ea:e.ea,eb:e.eb});
+  v.push({label:"3′ flank",a:plus?g[5]+1:g[4]-1000,b:plus?g[5]+1000:g[4]-1});
+  return v;
+}
+function setViewAt(g,p){const v=seqViews(g);let best=1,bd=1e18;v.forEach((x,i)=>{const dd=p<x.a?x.a-p:p>x.b?p-x.b:0;if(dd<bd||(dd===bd&&x.no)){bd=dd;best=i}});g.vi=best;g.custom=null}
+function drawSeq(g){
+  const d=g.d,t=txSel(g),ex=t.ex,el=$('#seq');if(!el)return;
+  const V=seqViews(g),firstEx=1;if(g.vi==null||g.vi>=V.length)g.vi=firstEx;  const view=g.custom||V[g.vi];
+  const inEx=p=>ex.some(([a,b])=>p>=a&&p<=b);
+  const exS=[...ex].sort((x,y)=>x[0]-y[0]),NE=exS.length,exNo=i=>g[6]==='-'?NE-i:i+1;
+  const exStart={};exS.forEach((e,i)=>{const n=exNo(i),plus=g[6]!=='-',st=plus?e[0]:e[1],en=plus?e[1]:e[0];exStart[st]=(exStart[st]?exStart[st]+' · ':'')+`exon ${n} start`;exStart[en]=(exStart[en]?exStart[en]+' · ':'')+`exon ${n} end`});
+  const cpgAll=new Set(),tataAll=new Set(),tssMark={};for(const P of g.prom||[]){P.cpgSet.forEach(x=>cpgAll.add(x));P.tataSet.forEach(x=>tataAll.add(x));tssMark[P.tss]=`TSS ${g[6]==='-'?'◂':'▸'} promoter ${P.no}`}
+  const hl=new Set();if(picked)for(const [a,b] of picked.gpos)for(let p=a;p<=b;p++)hl.add(p);
+  const hp=new Set();if(picked?.ppos)for(let p=picked.ppos[0];p<=picked.ppos[1];p++)hp.add(p);
+  // navigator
+  const chips=V.map((x,i)=>`<button type="button" class="exc" data-vi="${i}" aria-pressed="${!g.custom&&i===g.vi}">${esc(x.label)}</button>`).join('')+(g.custom?`<button type="button" class="exc" aria-pressed="true">${esc(g.custom.label)}</button>`:'');
+  let out=`<div class="exnav"><button type="button" class="btn ghost" id="exprev" aria-label="Previous exon">‹</button><div class="exchips" id="exchips">${chips}</div><button type="button" class="btn ghost" id="exnext" aria-label="Next exon">›</button></div>`;
+  const len=view.eb?view.eb-view.ea+1:0;
+  out+=`<p class="note" style="margin:6px 0 10px"><b style="color:var(--ink)">${esc(view.label)}</b>${view.five?` · 10 kb upstream of the TSS of ${esc(t.acc)} to +200`:''}${view.prom?`${view.prom.isl.length?' · <span style="text-decoration:underline 2px var(--cpg)">CpG island</span>':''}${view.prom.tata.length?' · <span style="outline:1.5px dashed var(--ink)">TATA box</span> at '+view.prom.tata.map(t=>t.rel).join(', '):''}`:''}${view.no?` of ${NE} · ${len.toLocaleString()} bp exon, shown with 300 bp of intron on each side`:''} · chr${cur[3]}:${Math.max(1,view.a).toLocaleString()}–${view.b.toLocaleString()} · ${esc(t.acc)}</p>`;
+  const W=80;let any=false;
+  for(const [a,b,s] of d.segs){
+    const lo=Math.max(a,view.a),hi=Math.min(b,view.b);if(lo>hi)continue;any=true;
+    out+='<div class="blk">';
+    for(let p0=lo;p0<=hi;p0+=W){
+      let line='',prev='',run='';
+      const flush=()=>{if(run)line+=prev?`<span class="${prev.split('|')[0]}" ${prev.split('|')[1]?`title="${esc(prev.split('|')[1])}"`:''}>${run}</span>`:run;run=''};
+      const marks=[];
+      for(let p=p0;p<=Math.min(p0+W-1,hi);p++){
+        const ch=s[p-a],m=d.mark[p]||{},ins=d.ins[p-1];
+        let cls=[],tip='';
+        if(inEx(p))cls.push('ex');if(ch>='a')cls.push('rp');
+        const vs=['t','m','p'].filter(k=>m[k]&&m[k]!=='gap'),gs=['t','m','p'].filter(k=>m[k]==='gap');
+        const fmt=k=>m[k]==='D'?'deleted in '+CN[k]:CN[k]+': '+ch.toUpperCase()+' → '+m[k].slice(2);
+        if(vs.length){cls.push(vs.length>1?'vb':'v'+vs[0]);tip=vs.map(fmt).join('; ')}
+        else if(gs.length){cls.push('g');tip='Not aligned in '+gs.map(k=>CN[k]).join(' and ')}
+        if(ins){cls.push('ins');tip+=(tip?'; ':'')+Object.entries(ins).map(([k,v])=>`${v.length} bp inserted before this base in ${CN[k]} (${v.length>20?v.slice(0,20)+'…':v})`).join('; ')}
+        if(cpgAll.has(p))cls.push('cpg');if(tataAll.has(p))cls.push('tata');
+        if(hp.has(p))cls.push('pam');else if(hl.has(p))cls.push('pf');
+        const key=cls.join(' ')+(tip?'|'+tip.replace(/\|/g,''):'');
+        if(key!==prev){flush();prev=key}run+=ch;
+        if(exStart[p])marks.push(exStart[p]);if(tssMark[p])marks.push(tssMark[p]);
+      }
+      flush();
+      out+=`<div class="row"><span class="p">${p0.toLocaleString()}</span>${line}${marks.length?`<span class="exm"> ${esc(marks.join(' · '))}</span>`:''}</div>`;
+    }
+    out+='</div>';
+  }
+  if(!any)out+='<p class="note">No stored sequence for this part of the gene.</p>';
+  el.innerHTML=out;
+  const go=i=>{g.custom=null;g.vi=Math.max(0,Math.min(V.length-1,i));drawSeq(g)};
+  el.querySelectorAll('[data-vi]').forEach(b=>b.addEventListener('click',()=>go(+b.dataset.vi)));
+  $('#exprev').addEventListener('click',()=>go(g.custom?g.vi:g.vi-1));$('#exnext').addEventListener('click',()=>go(g.custom?g.vi:g.vi+1));
+  $('#exprev').disabled=!g.custom&&g.vi===0;$('#exnext').disabled=!g.custom&&g.vi===V.length-1;
+  $('#exchips').addEventListener('keydown',e=>{if(e.key==='ArrowRight'){e.preventDefault();go(g.vi+1);$('.exc[aria-pressed=true]')?.focus()}if(e.key==='ArrowLeft'){e.preventDefault();go(g.vi-1);$('.exc[aria-pressed=true]')?.focus()}});
+  const sel=el.querySelector('.exc[aria-pressed=true]');if(sel){const c=$('#exchips');c.scrollLeft=sel.offsetLeft-c.offsetLeft-c.clientWidth/2+sel.clientWidth/2}
+}
+// ---------- primer design ----------
+const NN={AA:[-7.9,-22.2],TT:[-7.9,-22.2],AT:[-7.2,-20.4],TA:[-7.2,-21.3],CA:[-8.5,-22.7],TG:[-8.5,-22.7],GT:[-8.4,-22.4],AC:[-8.4,-22.4],CT:[-7.8,-21.0],AG:[-7.8,-21.0],GA:[-8.2,-22.2],TC:[-8.2,-22.2],CG:[-10.6,-27.2],GC:[-9.8,-24.4],GG:[-8.0,-19.9],CC:[-8.0,-19.9]};
+const NA=(50+120*Math.sqrt(1.5-0.6))/1000,CT=50e-9; // von Ahsen Na+ equivalent (mM units), as Primer3
+function tm(s){let H=0,S=0;for(const e of[s[0],s[s.length-1]]){if(e==='G'||e==='C'){H+=0.1;S+=-2.8}else{H+=2.3;S+=4.1}}
+  for(let i=0;i<s.length-1;i++){const p=NN[s.substr(i,2)];if(!p)return NaN;H+=p[0];S+=p[1]}
+  S+=0.368*(s.length-1)*Math.log(NA);return H*1000/(S+1.987*Math.log(CT/4))-273.15}
+const RC={A:'T',T:'A',G:'C',C:'G',N:'N'};const rc=s=>[...s].reverse().map(c=>RC[c]||'N').join('');
+// Stored segments cut down to the "core" regions: exons ±300 bp, predicted promoters and 1 kb around the gene.
+// Used by the gene map and genomic primer design, so the 10 kb 5' region only appears in the sequence viewer.
+function coreSegs(g){
+  if(g.core)return g.core;const d=g.d;if(!d.segs.length)return g.core=[];
+  const lo0=d.segs[0][0],hi0=d.segs[d.segs.length-1][1],keep=new Uint8Array(hi0-lo0+1),mk=(a,b)=>{for(let p=Math.max(a,lo0);p<=Math.min(b,hi0);p++)keep[p-lo0]=1};
+  for(const t of d.tx)for(const [a,b] of t.ex)mk(a-300,b+300);for(const P of g.prom||[])mk(P.a,P.b);mk(g[4]-1000,g[4]);mk(g[5],g[5]+1000);
+  const out=[];for(const [a,b,s] of d.segs){let st=-1;for(let p=a;p<=b+1;p++){const k=p<=b&&keep[p-lo0];if(k&&st<0)st=p;else if(!k&&st>=0){out.push([st,p-1,s.slice(st-a,p-a)]);st=-1}}}
+  return g.core=out;
+}
+function template(g,mode,full){
+  // returns {seq, pos[] (surface position per base, transcript orientation), exi[] (exon index per base, cDNA)}
+  // genomic: core regions (exons ±300, −1 kb/+200 around each TSS, 1 kb around the gene); full=true uses every stored base
+  const d=g.d,B=baseAt(d),str=g[6];let seq=[],pos=[],exi=[];
+  if(mode==='c'){const t=txSel(g);t.ex.forEach(([a,b],i)=>{for(let p=a;p<=b;p++){seq.push(B[p]||'N');pos.push(p);exi.push(i)}})}
+  else{for(const [a,b,s] of (full?d.segs:coreSegs(g)))for(let i=0;i<s.length;i++){seq.push(s[i]);pos.push(a+i);exi.push(-1)}}
+  if(str==='-'){seq=seq.reverse().map(c=>{const u=c.toUpperCase();const r=RC[u]||'N';return c===u?r:r.toLowerCase()});pos.reverse();exi.reverse()}
+  return {seq,pos,exi};
+}
+// cave differences touching the bases of a primer (surface positions ps): {Tinaja: '1 difference', ...}
+function primerCons(d,ps){const out=[];for(const [k,name] of [['t','Tinaja'],['m','Molino'],['p','Pachón']]){let dif=0,gap=0;
+  ps.forEach((p,j)=>{const m=d.mark[p]?.[k];if(m==='gap')gap++;else if(m)dif++;if(j&&d.ins[Math.min(p,ps[j-1])]?.[k])dif++});
+  if(gap)out.push(`${name}: ${gap} base${gap>1?'s':''} not aligned`);else if(dif)out.push(`${name}: ${dif} difference${dif>1?'s':''}`)}return out}
+function findPrimers(g){
+  const mode=document.querySelector('input[name=mode]:checked').value,pmin=+$('#pmin').value,pmax=+$('#pmax').value,topt0=+$('#topt').value,norep=$('#norep').checked,span=$('#span').checked&&mode==='c';
+  const clean=s=>s.toUpperCase().replace(/[^ACGTN]/g,''),FF=clean($('#ffw').value),FR=clean($('#frv').value);
+  const d=g.d,info={notes:[],errors:[]};
+  // a fixed primer outside the core regions (e.g. far into the 10 kb 5' region) switches genomic mode to every stored base
+  let T=template(g,mode);
+  if(mode==='g'){const U0=T.seq.join('').toUpperCase();if((FF&&!U0.includes(FF))||(FR&&!U0.includes(rc(FR)))){const T2=template(g,mode,true),U2=T2.seq.join('').toUpperCase();
+    if((!FF||U2.includes(FF))&&(!FR||U2.includes(rc(FR))))T=T2}}
+  const n=T.seq.length,U=T.seq.map(c=>c.toUpperCase()).join('');
+  const contig=new Int32Array(n);for(let i=1;i<n;i++)contig[i]=contig[i-1]+(Math.abs(T.pos[i]-T.pos[i-1])===1||mode==='c'?0:1);
+  const ok=new Uint8Array(n);for(let i=0;i<n;i++){const c=T.seq[i];ok[i]=(c!=='N'&&c!=='n'&&(!norep||c<'a')&&safe(d,T.pos[i]))?1:0}
+  const run=new Int32Array(n+1);for(let i=n-1;i>=0;i--)run[i]=ok[i]?run[i+1]+1:0;
+  // fixed primers
+  const fixed=(seq,dir)=>{if(!seq)return null;const name=dir==='f'?'forward':'reverse';
+    if(seq.length<15||seq.length>40){info.errors.push(`The fixed ${name} primer must be 15–40 bases (it has ${seq.length}).`);return null}
+    const site=dir==='f'?seq:rc(seq),i=U.indexOf(site);
+    if(i<0){info.errors.push(`The fixed ${name} primer was not found on the ${dir==='f'?'sense':'antisense'} strand of the surface ${mode==='g'?'genomic sequence stored for this gene':'cDNA of '+esc(txSel(g).acc)}.`);return null}
+    const again=U.indexOf(site,i+1);if(again>=0)info.notes.push(`The fixed ${name} primer matches more than once in this template; the first match is used.`);
+    const gc=(seq.match(/[GC]/g)||[]).length/seq.length,t=tm(seq),ps=T.pos.slice(i,i+seq.length);
+    return {i,L:seq.length,s:seq,t,gc,pen:0,fixed:true,cons:primerCons(d,ps),pos:[Math.min(...ps),Math.max(...ps)]}};
+  const fF=fixed(FF,'f'),fR=fixed(FR,'r');
+  if((FF&&!fF)||(FR&&!fR)){pairs=[];showPairs(g,mode,0,0,info);return}
+  // room for a product next to a lone fixed primer (genomic products cannot cross unstored intron sequence)
+  if(fF&&!fR){let e=fF.i;while(e+1<n&&contig[e+1]===contig[fF.i])e++;const room=e-fF.i+1;
+    if(room<pmax)info.notes.push(`Only ${room.toLocaleString()} bp of stored sequence lie downstream of the fixed forward primer before ${mode==='g'?'an intron stretch not stored in the browser':'the end of the transcript'}, so products can be at most ${room.toLocaleString()} bp${room<pmin?` (below the ${pmin} bp minimum: lower "Product min"${mode==='g'?' or use cDNA mode':''})`:''}.`)}
+  if(fR&&!fF){let s0=fR.i;while(s0>0&&contig[s0-1]===contig[fR.i])s0--;const room=fR.i+fR.L-s0;
+    if(room<pmax)info.notes.push(`Only ${room.toLocaleString()} bp of stored sequence lie upstream of the fixed reverse primer before ${mode==='g'?'an intron stretch not stored in the browser':'the start of the transcript'}, so products can be at most ${room.toLocaleString()} bp${room<pmin?` (below the ${pmin} bp minimum: lower "Product min"${mode==='g'?' or use cDNA mode':''})`:''}.`)}
+  // partner Tm follows a fixed primer's Tm
+  const topt=fF&&!fR?fF.t:fR&&!fF?fR.t:topt0;
+  const good=s=>{const gc=(s.match(/[GC]/g)||[]).length/s.length;if(gc<.4||gc>.6)return null;if(/(A{5,}|C{5,}|G{5,}|T{5,})/.test(s))return null;
+    const cl=(s.slice(-5).match(/[GC]/g)||[]).length;if(cl<1||cl>3)return null;const t=tm(s);if(!(Math.abs(t-topt)<=3))return null;
+    const tail=rc(s.slice(-5));if(s.slice(0,-5).includes(tail))return null;return {t,gc}};
+  const fw=fF?[fF]:[],rv=fR?[fR]:[];
+  if(!fF||!fR)for(let i=0;i<n;i++){if(run[i]<18)continue;
+    for(let L=18;L<=25&&L<=run[i];L++){if(contig[i+L-1]!==contig[i])break;const s=U.substr(i,L);
+      if(!fF){const f=good(s),c={i,L,s};if(f)fw.push({...c,...f,pen:Math.abs(f.t-topt)+Math.abs(L-20)*0.3})}
+      if(!fR){const r=rc(s),q=good(r),c={i,L,s:r};if(q)rv.push({...c,...q,pen:Math.abs(q.t-topt)+Math.abs(L-20)*0.3})}}}
+  fw.sort((a,b)=>a.pen-b.pen);rv.sort((a,b)=>a.pen-b.pen);
+  const F2=fw.slice(0,1500),R2=rv.slice(0,1500),res=[],both=!!(fF&&fR);
+  for(const f of F2)for(const r of R2){const size=r.i+r.L-f.i;if(r.i<f.i+f.L)continue;
+    if(!both){if(size<pmin||size>pmax)continue;if(contig[f.i]!==contig[r.i+r.L-1])continue;
+      if(span&&T.exi[f.i+f.L-1]===T.exi[r.i])continue;
+      if(Math.abs(f.t-r.t)>2.5)continue;if(f.s.includes(rc(r.s.slice(-5)))||r.s.includes(rc(f.s.slice(-5))))continue}
+    res.push({f,r,size,pen:f.pen+r.pen+Math.abs(f.t-r.t)})}
+  if(both){if(!res.length)info.errors.push('The fixed reverse primer lies upstream of (or overlaps) the fixed forward primer, so they do not make a product.');
+    else{const p=res[0];if(contig[p.f.i]!==contig[p.r.i+p.r.L-1])info.notes.push('The two fixed primers are in different stored segments: the real genomic product includes intron sequence not stored here, so its size is unknown.');
+      if(p.size<pmin||p.size>pmax)info.notes.push(`Product ${p.size.toLocaleString()} bp, outside the ${pmin}–${pmax} bp range.`);
+      if(Math.abs(p.f.t-p.r.t)>2.5)info.notes.push(`The two Tm values differ by ${Math.abs(p.f.t-p.r.t).toFixed(1)} °C.`)}}
+  res.sort((a,b)=>a.pen-b.pen);
+  pairs=[];for(const p of res){if(pairs.length>=10)break;if(pairs.some(q=>Math.abs(q.f.i-p.f.i)<40&&Math.abs(q.r.i-p.r.i)<40))continue;pairs.push(p)}
+  // product sizes in caves: indels inside the amplified surface interval (exonic only for cDNA)
+  for(const p of pairs){const ps=new Set(T.pos.slice(p.f.i,p.r.i+p.r.L));const lo=Math.min(...ps),hi=Math.max(...ps);p.gpos=[[Math.min(T.pos[p.f.i],T.pos[p.f.i+p.f.L-1]),Math.max(T.pos[p.f.i],T.pos[p.f.i+p.f.L-1])],[Math.min(T.pos[p.r.i],T.pos[p.r.i+p.r.L-1]),Math.max(T.pos[p.r.i],T.pos[p.r.i+p.r.L-1])]];
+    for(const k of['t','m','p']){let sz=p.size,unk=false;for(const [a,b] of d.v[k].gaps)if(b>=lo&&a<=hi&&[...ps].some(x=>x>=a&&x<=b)){unk=true;break}
+      for(const [pp,kind,ref,alt] of d.v[k].var){if(kind==='D'&&ps.has(pp))sz-=ref.length;if(kind==='I'&&ps.has(pp)&&ps.has(pp+1))sz+=alt.length}
+      p[k]=unk?null:sz}}
+  info.fF=fF;info.fR=fR;
+  showPairs(g,mode,fw.length,rv.length,info);
+}
+function showPairs(g,mode,nf,nr,info={notes:[],errors:[]}){
+  const el=$('#pres');
+  const fixedTxt=(x,name)=>x?`<p class="note" style="margin:4px 0 0"><b style="color:var(--ink)">Fixed ${name} primer</b> <code>${x.s}</code>: chr${g[3]}:${x.pos[0].toLocaleString()}–${x.pos[1].toLocaleString()}, Tm ${x.t.toFixed(1)} °C, GC ${Math.round(x.gc*100)}% · ${x.cons.length?`<span class="bad">not conserved: ${esc(x.cons.join('; '))}</span>`:'<span class="ok">identical in all four fish</span>'}</p>`:'';
+  const head=(info.errors||[]).map(e=>`<p class="note bad" style="margin:4px 0 0">${e}</p>`).join('')+fixedTxt(info.fF,'forward')+fixedTxt(info.fR,'reverse')
+    +(info.notes||[]).map(x=>`<p class="note" style="margin:4px 0 0">${x}</p>`).join('');
+  if((info.errors||[]).length){el.innerHTML=head;return}
+  const reloc=['t','m','p'].filter(k=>g[F[k+'S']]!=='same_chr').map(k=>CN[k]);
+  if(!pairs.length&&reloc.length&&nf===0){el.innerHTML=head+`<p class="note">No conserved bases to place primers on: this gene is not on the matching chromosome in ${reloc.join(' and ')}, so its cave sequence has not been aligned base by base yet (the region shows as unverified).</p>`;return}
+  if(!pairs.length){el.innerHTML=head+`<p class="note">No primer pair met all the rules (${nf} forward and ${nr} reverse candidates on fully conserved bases). Try a wider product range, a different Tm, ${mode==='g'?'cDNA mode, ':''}or unticking "Avoid repeats".${info.fF||info.fR?' With a fixed primer, the partner is searched within ±3 °C of the fixed primer\'s Tm.':''}</p>`;return}
+  el.innerHTML=head+`<div class="scroll"><table><thead><tr><th>#</th><th>Forward 5′→3′</th><th>Reverse 5′→3′</th><th class="n">Tm F / R</th><th class="n">GC F / R</th><th class="n">Product S / T / M / P</th><th></th></tr></thead><tbody>${pairs.map((p,i)=>`<tr class="pick" data-i="${i}"><td>${i+1}</td><td><code>${p.f.s}</code>${p.f.fixed?' <span class="note">(fixed)</span>':''}</td><td><code>${p.r.s}</code>${p.r.fixed?' <span class="note">(fixed)</span>':''}</td><td class="n">${p.f.t.toFixed(1)} / ${p.r.t.toFixed(1)}</td><td class="n">${Math.round(p.f.gc*100)} / ${Math.round(p.r.gc*100)}%</td><td class="n">${p.size} / ${p.t??'?'} / ${p.m??'?'} / ${p.p??'?'} bp</td><td><button class="btn ghost" data-c="${i}" type="button">Copy</button></td></tr>`).join('')}</tbody></table></div>
+  <p class="note">${mode==='g'?'Genomic':'cDNA ('+esc(txSel(g).acc)+')'} template, primers on the ${g[6]==='+'?'gene (+)':'gene (−, shown as sense)'} strand. Product sizes: S surface, T Tinaja, M Molino, P Pachón; “?” means part of the product is not aligned in that cave${mode==='c'?' (cDNA sizes count exonic indels only)':''}. Click a row to show it on the map and sequence.</p>
+  <button class="btn ghost" id="cpall" type="button">Copy all as table</button> <span class="note" id="cpmsg" aria-live="polite"></span>`;
+  el.querySelectorAll('tr.pick').forEach(tr=>tr.addEventListener('click',e=>{if(e.target.closest('button'))return;const p=pairs[+tr.dataset.i];picked=p;el.querySelectorAll('tr.pick').forEach(x=>x.classList.toggle('on',x===tr));const lo=Math.min(p.gpos[0][0],p.gpos[1][0]),hi=Math.max(p.gpos[0][1],p.gpos[1][1]);const V=seqViews(g),fit=V.findIndex(x=>x.a<=lo&&x.b>=hi);if(fit>=0){g.vi=fit;g.custom=null}else{setViewAt(g,lo);g.custom={label:'Primer pair '+(+tr.dataset.i+1),a:lo-100,b:hi+100}}drawMap(g);drawSeq(g);$('#seq').scrollIntoView({behavior:'smooth',block:'start'})}));
+  const copy=async(txt)=>{try{await navigator.clipboard.writeText(txt);$('#cpmsg').textContent='Copied.'}catch{$('#cpmsg').textContent='Copy was blocked; select the text instead.'}};
+  el.querySelectorAll('[data-c]').forEach(b=>b.addEventListener('click',()=>{const p=pairs[+b.dataset.c];copy(`${g[1]}_F${+b.dataset.c+1}\t${p.f.s}\n${g[1]}_R${+b.dataset.c+1}\t${p.r.s}`)}));
+  $('#cpall').addEventListener('click',()=>copy(['pair\tforward\treverse\tTm_F\tTm_R\tproduct_surface\tproduct_Tinaja\tproduct_Molino\tproduct_Pachon',...pairs.map((p,i)=>[i+1,p.f.s,p.r.s,p.f.t.toFixed(1),p.r.t.toFixed(1),p.size,p.t??'?',p.m??'?',p.p??'?'].join('\t'))].join('\n')));
+}
+// ---------- CRISPR guides: SpCas9, 20 nt protospacer + NGG PAM ----------
+// Scans the stored surface sequence on both strands. A guide is kept when its blunt cut site
+// (3 bp 5' of the PAM) falls inside the chosen region (CDS or all exons) of the selected transcript.
+function findGuides(g,region){
+  const d=g.d,t=txSel(g),plus=g[6]!=='-';
+  const tgt=(region==='cds'&&t.cds&&t.cds.length?t.cds:t.ex).map(x=>[x[0],x[1]]).sort((a,b)=>a[0]-b[0]);
+  if(!tgt.length)return [];
+  const exS=[...t.ex].sort((x,y)=>x[0]-y[0]),NE=exS.length;
+  const exOf=p=>{const i=exS.findIndex(([a,b])=>p>=a&&p<=b);return i<0?null:(plus?i+1:NE-i)};
+  const inTgt=p=>tgt.some(([a,b])=>p>=a&&p<=b);
+  const gcOf=s=>(s.match(/[GC]/g)||[]).length/s.length;
+  const out=[];
+  for(const [a,,s] of d.segs){const U=s.toUpperCase(),L=U.length;
+    for(let i=0;i+23<=L;i++){
+      // + strand: protospacer U[i..i+19], PAM U[i+20..i+22] = NGG
+      if(U[i+21]==='G'&&U[i+22]==='G'){const sp=U.slice(i,i+20);
+        if(!sp.includes('N')&&U[i+20]!=='N'){const st=a+i,cut=st+16; // cut between cut and cut+1
+          if(inTgt(cut))out.push({sp,pam:U.slice(i+20,i+23),str:'+',a:st,b:st+19,cut,gc:gcOf(sp),ex:exOf(cut)})}}
+      // − strand: PAM reads CCN on the plus strand at U[i..i+2], protospacer = rc(U[i+3..i+22])
+      if(U[i]==='C'&&U[i+1]==='C'){const win=U.slice(i+3,i+23);
+        if(!win.includes('N')&&U[i+2]!=='N'){const sp=rc(win),st=a+i+3,cut=st+3; // cut between cut-1 and cut
+          if(inTgt(cut))out.push({sp,pam:rc(U.slice(i,i+3)),str:'−',a:st,b:st+19,cut,gc:gcOf(sp),ex:exOf(cut)})}}
+    }}
+  for(const x of out){x.cons=guideCons(d,x);x.polyT=/TTTT/.test(x.sp);
+    x.clean=['t','m','p'].every(k=>!x.cons[k].dif&&!x.cons[k].gap);
+    x.okSeq=!x.polyT&&x.gc>=0.3&&x.gc<=0.8}
+  out.sort((x,y)=>x.cut-y.cut||(x.str<y.str?-1:1));
+  return out;
+}
+// Cave differences over the whole 23-mer (protospacer + PAM), in guide orientation.
+// Index 0–19 is the protospacer (0 = 5' end), 20–22 the PAM; 8–22 is the seed + PAM,
+// where a mismatch is most likely to stop Cas9 cutting in that fish.
+function guideCons(d,x){
+  const plus=x.str==='+',lo=plus?x.a:x.a-3,hi=plus?x.b+3:x.b,idx=p=>plus?p-x.a:x.b-p,out={};
+  for(const k of['t','m','p']){let dif=0,gap=0,seed=0;
+    for(let p=lo;p<=hi;p++){const m=d.mark[p]?.[k];if(m==='gap')gap++;else if(m){dif++;if(idx(p)>=8)seed++}}
+    for(let p=lo;p<hi;p++)if(d.ins[p]?.[k]){dif++;if(idx(p)>=8)seed++}
+    out[k]={dif,gap,seed}}
+  return out;
+}
+let guides=[];
+function showGuides(g){
+  const el=$('#cres'),region=$('#creg').value,onlyCons=$('#ccons').checked,onlyOk=$('#cfilt').checked,t=txSel(g);
+  const all=findGuides(g,region),what=region==='cds'?'the CDS':'the exons';
+  guides=all.filter(x=>(!onlyCons||x.clean)&&(!onlyOk||x.okSeq));
+  const nCons=all.filter(x=>x.clean).length,nOk=all.filter(x=>x.okSeq).length;
+  const tally=`${all.length.toLocaleString()} SpCas9 target site${all.length===1?'':'s'} in ${what} of ${esc(t.acc)}: ${nCons.toLocaleString()} identical in all four fish, ${nOk.toLocaleString()} with GC 30–80% and no TTTT.`;
+  if(!all.length){el.innerHTML=`<p class="note">No SpCas9 target sites found in ${what} of ${esc(t.acc)}${region==='cds'&&!(t.cds&&t.cds.length)?' (this transcript has no annotated CDS, so all exons were searched)':''}.</p>`;return}
+  if(!guides.length){el.innerHTML=`<p class="note">${tally} None passes both filters — untick one to see the rest.</p>`;return}
+  const CAP=300,shown=guides.slice(0,CAP);
+  const consCell=x=>{const bits=[];
+    for(const [k,ab,cls] of [['t','T','vt'],['m','M','vm'],['p','P','vp']]){const c=x.cons[k];
+      if(c.gap)bits.push(`<span class="${cls}" title="${CN[k]}: ${c.gap} base${c.gap>1?'s':''} of the 23-mer not aligned, so this guide is unverified in ${CN[k]}">&nbsp;${ab} ?&nbsp;</span>`);
+      else if(c.dif)bits.push(`<span class="${cls}" title="${CN[k]}: ${c.dif} difference${c.dif>1?'s':''}${c.seed?`, ${c.seed} in the seed or PAM — the guide probably will not cut in ${CN[k]}`:' outside the seed'}">&nbsp;${ab} ${c.dif}${c.seed?'!':''}&nbsp;</span>`)}
+    return bits.length?bits.join(' '):'<span class="ok">all four</span>'};
+  const flags=x=>{const f=[];if(x.polyT)f.push('<span class="bad" title="TTTT ends transcription from a U6 promoter">TTTT</span>');
+    if(x.gc<0.3||x.gc>0.8)f.push('<span class="bad" title="GC outside 30–80%">GC</span>');return f.join(' ')||''};
+  el.innerHTML=`<p class="note" style="margin:0 0 8px">${tally} ${guides.length.toLocaleString()} shown${guides.length>CAP?` (first ${CAP} listed)`:''}, ordered along the chromosome.</p>
+  <div class="scroll gtab"><table><thead><tr><th>#</th><th>Protospacer 5′→3′ (20 nt)</th><th>PAM</th><th>Strand</th><th class="n">Exon</th><th class="n">GC</th><th style="white-space:nowrap">In caves</th><th></th><th class="n">Cut site</th><th></th></tr></thead><tbody>${shown.map((x,i)=>`<tr class="pick" data-i="${i}"><td>${i+1}</td><td><code>${x.sp}</code></td><td><code class="rp">${x.pam}</code></td><td>${x.str}</td><td class="n">${x.ex??'–'}</td><td class="n">${Math.round(x.gc*100)}%</td><td style="white-space:nowrap">${consCell(x)}</td><td>${flags(x)}</td><td class="n">${x.cut.toLocaleString()}</td><td><button class="btn ghost" data-cg="${i}" type="button">Copy</button></td></tr>`).join('')}</tbody></table></div>
+  <p class="note">SpCas9 (<i>Streptococcus pyogenes</i>): 20 nt protospacer with an NGG PAM immediately 3′, on either strand of the AstMex3 surface sequence. The blunt cut falls 3 bp 5′ of the PAM and lies inside ${what}. The PAM is not part of the guide RNA.
+  <b style="color:var(--ink)">In caves</b> compares the whole 23-mer (protospacer + PAM) with Tinaja, Molino and Pachón: <span class="vt">&nbsp;T 1&nbsp;</span> one difference, <b>!</b> marks a difference in the seed (the 12 bases next to the PAM) or in the PAM itself, where it most likely stops the cut in that fish; <span class="vt">&nbsp;T ?&nbsp;</span> means those bases are not aligned in that genome, so the guide is unverified there. Off-target sites elsewhere in the genome are not counted yet — check specificity before ordering.</p>
+  <button class="btn ghost" id="cgall" type="button">Copy all as table</button> <span class="note" id="cgmsg" aria-live="polite"></span>`;
+  const copy=async txt=>{try{await navigator.clipboard.writeText(txt);$('#cgmsg').textContent='Copied.'}catch{$('#cgmsg').textContent='Copy was blocked; select the text instead.'}};
+  const cvTxt=x=>['t','m','p'].map(k=>{const c=x.cons[k];return CN[k]+':'+(c.gap?'unaligned':c.dif?c.dif+(c.seed?' (seed)':''):'identical')}).join('; ');
+  el.querySelectorAll('[data-cg]').forEach(b=>b.addEventListener('click',()=>{const x=shown[+b.dataset.cg];copy(`${g[1]}_guide${+b.dataset.cg+1}\t${x.sp}\t${x.pam}`)}));
+  $('#cgall').addEventListener('click',()=>copy(['guide\tprotospacer\tPAM\tstrand\texon\tGC\tcut_site_surface\tcaves',
+    ...shown.map((x,i)=>[i+1,x.sp,x.pam,x.str==='+'?'plus':'minus',x.ex??'',Math.round(x.gc*100)+'%',x.cut,cvTxt(x)].join('\t'))].join('\n')));
+  el.querySelectorAll('tr.pick').forEach(tr=>tr.addEventListener('click',e=>{if(e.target.closest('button'))return;const x=shown[+tr.dataset.i];
+    el.querySelectorAll('tr.pick').forEach(y=>y.classList.toggle('on',y===tr));
+    const pl=x.str==='+'?x.b+1:x.a-3,ph=pl+2; // PAM on the plus strand, just 3' of the protospacer
+    picked={gpos:[[x.a,x.b],[pl,ph]],ppos:[pl,ph]};drawMap(g);setViewAt(g,Math.min(x.a,pl));drawSeq(g);$('#seq').scrollIntoView({behavior:'smooth',block:'start'})}));
+}
+// ---------- sequences: surface + reconstructed cave transcripts ----------
+const CODON={};{const b='TCAG',aa='FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG';let i=0;for(const x of b)for(const y of b)for(const z of b)CODON[x+y+z]=aa[i++]}
+function translate(c){let p='';for(let i=0;i+2<c.length;i+=3){const a=CODON[c.substr(i,3)]||'X';p+=a;if(a==='*')break}return p}
+function spliced(g,segs,k){
+  const d=g.d,B=g.B||(g.B=baseAt(d)),pos=new Set();for(const [a,b] of segs)for(let p=a;p<=b;p++)pos.add(p);
+  let out='';for(const [a,b] of [...segs].sort((x,y)=>x[0]-y[0]))for(let p=a;p<=b;p++){
+    const base=(B[p]||'N').toUpperCase();if(!k){out+=base;continue}
+    const m=d.mark[p]?.[k];if(m==='gap')out+='N';else if(m==='D'){}else if(m&&m.startsWith('S:'))out+=m.slice(2);else out+=base;
+    const ins=d.ins[p]?.[k];if(ins&&pos.has(p+1))out+=ins}
+  return g[6]==='-'?rc(out):out;
+}
+// file saving inside the claude.ai viewer (downloads capability); null when opened locally
+let DL=null;try{window.claude?.use?.('downloads')?.then(x=>{DL=x}).catch(()=>{})}catch{}
+// ---------- protein alignment (Clustal format) ----------
+// Each cave protein is aligned to the surface protein (banded global alignment, affine gaps),
+// then the pairwise alignments are merged on the surface sequence (star alignment).
+// BLOSUM62 (NCBI). X (codon with unaligned bases) scores 0 so unknown residues neither add nor subtract.
+const B62={};{const aa='ARNDCQEGHILKMFPSTWYV',rows=`4 -1 -2 -2 0 -1 -1 0 -2 -1 -1 -1 -1 -2 -1 1 0 -3 -2 0
+-1 5 0 -2 -3 1 0 -2 0 -3 -2 2 -1 -3 -2 -1 -1 -3 -2 -3
+-2 0 6 1 -3 0 0 0 1 -3 -3 0 -2 -3 -2 1 0 -4 -2 -3
+-2 -2 1 6 -3 0 2 -1 -1 -3 -4 -1 -3 -3 -1 0 -1 -4 -3 -3
+0 -3 -3 -3 9 -3 -4 -3 -3 -1 -1 -3 -1 -2 -3 -1 -1 -2 -2 -1
+-1 1 0 0 -3 5 2 -2 0 -3 -2 1 0 -3 -1 0 -1 -2 -1 -2
+-1 0 0 2 -4 2 5 -2 0 -3 -3 1 -2 -3 -1 0 -1 -3 -2 -2
+0 -2 0 -1 -3 -2 -2 6 -2 -4 -4 -2 -3 -3 -2 0 -2 -2 -3 -3
+-2 0 1 -1 -3 0 0 -2 8 -3 -3 -1 -2 -1 -2 -1 -2 -2 2 -3
+-1 -3 -3 -3 -1 -3 -3 -4 -3 4 2 -3 1 0 -3 -2 -1 -3 -1 3
+-1 -2 -3 -4 -1 -2 -3 -4 -3 2 4 -2 2 0 -3 -2 -1 -2 -1 1
+-1 2 0 -1 -3 1 1 -2 -1 -3 -2 5 -1 -3 -1 0 -1 -3 -2 -2
+-1 -1 -2 -3 -1 0 -2 -3 -2 1 2 -1 5 0 -2 -1 -1 -1 -1 1
+-2 -3 -3 -3 -2 -3 -3 -3 -1 0 0 -3 0 6 -4 -2 -2 1 3 -1
+-1 -2 -2 -1 -3 -1 -1 -2 -2 -3 -3 -1 -2 -4 7 -1 -1 -4 -3 -2
+1 -1 1 0 -1 0 0 0 -1 -2 -2 0 -1 -2 -1 4 1 -3 -2 -2
+0 -1 0 -1 -1 -1 -1 -2 -2 -1 -1 -1 -1 -2 -1 1 5 -2 -2 0
+-3 -3 -4 -4 -2 -2 -3 -2 -2 -3 -2 -3 -1 1 -4 -3 -2 11 2 -3
+-2 -2 -2 -3 -2 -1 -2 -3 2 -1 -1 -2 -1 3 -3 -2 -2 2 7 -1
+0 -3 -3 -3 -1 -2 -2 -3 -3 3 1 -2 1 -1 -2 -2 0 -3 -1 4`.split('\n');
+  rows.forEach((r,i)=>{B62[aa[i]]={};r.trim().split(/\s+/).forEach((v,j)=>B62[aa[i]][aa[j]]=+v)})}
+const b62=(x,y)=>x==='X'||y==='X'?0:(B62[x]?.[y]??-1);
+const B62_OPEN=11,B62_EXT=1; // BLAST defaults for BLOSUM62: a gap of length L costs 11 + L
+// BLOSUM62 score of a cave row r against the surface row R (columns that are gaps in both are skipped),
+// the surface protein's score against itself, and every substitution with its matrix value.
+function blosum(R,r){
+  let score=0,self=0,pos=0,inGr=false,inGR=false;const subs=[];
+  for(let i=0;i<R.length;i++){const a=R[i],b=r[i];if(a==='-'&&b==='-')continue;
+    if(a!=='-'){pos++;self+=b62(a,a)}
+    if(b==='-'){score-=inGr?B62_EXT:B62_OPEN+B62_EXT;inGr=true;inGR=false;continue}
+    if(a==='-'){score-=inGR?B62_EXT:B62_OPEN+B62_EXT;inGR=true;inGr=false;continue}
+    inGr=inGR=false;const s=b62(a,b);score+=s;if(a!==b&&b!=='X')subs.push({pos,a,b,s})}
+  return {score,self,subs};
+}
+function alnPair(a,b){
+  const n=a.length,m=b.length,w=40,lo=Math.min(0,m-n)-w,hi=Math.max(0,m-n)+w,W=hi-lo+1;
+  if((n+1)*W>2.5e7)return null;
+  const NEG=-1e9,GO=-(B62_OPEN+B62_EXT),GE=-B62_EXT,sc=b62;
+  const tb=new Uint8Array((n+1)*W);let pM=new Float64Array(W).fill(NEG),pX=pM.slice(),pY=pM.slice();
+  // row 0
+  for(let k=0;k<W;k++){const j=k+lo;if(j===0)pM[k]=0;else if(j>0&&j<=m){pY[k]=GO+(j-1)*GE;tb[k]=(j===1?0:2)<<4}}
+  for(let i=1;i<=n;i++){const cM=new Float64Array(W).fill(NEG),cX=cM.slice(),cY=cM.slice(),r=i*W;
+    for(let k=0;k<W;k++){const j=i+k+lo;if(j<0||j>m)continue;let t=0;
+      if(j>0){const a0=pM[k],a1=pX[k],a2=pY[k],best=Math.max(a0,a1,a2);
+        if(best>NEG/2){cM[k]=best+sc(a[i-1],b[j-1]);t|=best===a0?0:best===a1?1:2}}
+      if(k+1<W){const x0=pM[k+1]+GO,x1=pX[k+1]+GE,x2=pY[k+1]+GO,bx=Math.max(x0,x1,x2);
+        if(bx>NEG/2){cX[k]=bx;t|=(bx===x0?0:bx===x1?1:2)<<2}}
+      if(j>0&&k>0){const y0=cM[k-1]+GO,y1=cY[k-1]+GE,y2=cX[k-1]+GO,by=Math.max(y0,y1,y2);
+        if(by>NEG/2){cY[k]=by;t|=(by===y0?0:by===y2?1:2)<<4}}
+      tb[r+k]=t}
+    pM=cM;pX=cX;pY=cY}
+  // traceback: at[i] = query residue on surface residue i ('-' if deleted), ins[i] = query residues inserted before it
+  const at=new Array(n).fill('-'),ins=new Array(n+1).fill('');
+  let i=n,j=m,k=m-n-lo,st=[pM[k],pX[k],pY[k]].reduce((bi,v,x,arr)=>v>arr[bi]?x:bi,0);
+  while(i>0||j>0){const t=tb[i*W+k];
+    if(st===0){at[i-1]=b[j-1];st=t&3;i--;j--}
+    else if(st===1){st=(t>>2)&3;i--;k++}
+    else{ins[i]=b[j-1]+ins[i];st=(t>>4)&3;j--;k--}}
+  return {at,ins};
+}
+const CL_STRONG=['STA','NEQK','NHQK','NDEQ','QHRK','MILV','MILF','HY','FYW'],
+      CL_WEAK=['CSA','ATV','SAG','STNK','STPA','SGND','SNDEQK','NDEQHK','NEQHRK','FVLIM','HFY'];
+function clustalCol(col){
+  if(col.some(c=>c==='-'))return ' ';
+  if(col.every(c=>c===col[0])&&col[0]!=='X')return '*';
+  const inG=G=>G.some(s=>col.every(c=>s.includes(c)));
+  return inG(CL_STRONG)?':':inG(CL_WEAK)?'.':' ';
+}
+function protAlign(names,seqs){
+  const ref=seqs[0],n=ref.length,pairs=[];
+  for(let s=1;s<seqs.length;s++){const p=alnPair(ref,seqs[s]);if(!p)return null;pairs.push(p)}
+  const mx=Array.from({length:n+1},(_,i)=>Math.max(0,...pairs.map(p=>p.ins[i].length)));
+  const rows=[''];pairs.forEach(()=>rows.push(''));
+  for(let i=0;i<=n;i++){
+    if(mx[i]){rows[0]+='-'.repeat(mx[i]);pairs.forEach((p,x)=>rows[x+1]+=p.ins[i].padEnd(mx[i],'-'))}
+    if(i<n){rows[0]+=ref[i];pairs.forEach((p,x)=>rows[x+1]+=p.at[i])}}
+  let cons='';for(let c=0;c<rows[0].length;c++)cons+=clustalCol(rows.map(r=>r[c]));
+  return {names,rows,cons};
+}
+function clustalText(A,title){
+  const L=60,pad=Math.max(...A.names.map(s=>s.length))+6,cnt=A.rows.map(()=>0);
+  let out=`CLUSTAL multiple sequence alignment (${title}; each cave protein aligned to surface)\n\n\n`;
+  for(let s=0;s<A.cons.length;s+=L){
+    A.rows.forEach((r,x)=>{const seg=r.slice(s,s+L);cnt[x]+=seg.replace(/-/g,'').length;out+=A.names[x].padEnd(pad)+seg+' '+cnt[x]+'\n'});
+    out+=' '.repeat(pad)+A.cons.slice(s,s+L)+'\n\n'}
+  return out;
+}
+function alnHtml(A,cls){
+  const L=60,pad=Math.max(...A.names.map(s=>s.length))+3,cnt=A.rows.map(()=>0),ref=A.rows[0];let h='';
+  const rpos=[];{let n=0;for(const ch of ref){if(ch!=='-')n++;rpos.push(n)}}
+  for(let s=0;s<A.cons.length;s+=L){
+    A.rows.forEach((r,x)=>{const seg=r.slice(s,s+L);cnt[x]+=seg.replace(/-/g,'').length;let line='';
+      for(let c=0;c<seg.length;c++){const ch=seg[c],rc0=ref[s+c];
+        line+=ch==='-'?'<span class="rp">-</span>':ch==='X'?'<span class="rp">X</span>':x&&ch!==rc0?`<span class="${cls[x]}" title="${rc0==='-'?`${A.names[x]}: ${ch} inserted after surface residue ${rpos[s+c]}`:`${A.names[x]}: ${rc0}${rpos[s+c]}${ch}, BLOSUM62 ${b62(rc0,ch)>0?'+':''}${b62(rc0,ch)}`}">${ch}</span>`:ch}
+      h+=`<span class="rp">${esc(A.names[x].padEnd(pad))}</span>${line}<span class="rp"> ${cnt[x]}</span>\n`});
+    h+=' '.repeat(pad)+A.cons.slice(s,s+L)+'\n\n'}
+  return h;
+}
+// Describe a cave protein against surface from their aligned rows R (surface) and r (cave).
+function protDiff(R,r,x,ref){
+  const pl=(v,w)=>`${v.toLocaleString()} ${w}${v===1?'':'s'}`,bad=[],p=[];
+  // trailing surface residues with no cave residue: protein ends early
+  let end=r.length;while(end>0&&r[end-1]==='-'&&R[end-1]!=='-')end--;const lost=r.length-end;
+  if(x.cds.length%3)bad.push('frameshift');
+  if(lost&&x.prot.endsWith('*'))bad.push(`premature stop (${lost.toLocaleString()} aa shorter)`);
+  if(ref.prot.endsWith('*')&&!x.prot.endsWith('*')&&!x.prot.endsWith('X'))bad.push('stop codon lost');
+  if(R[0]==='M'&&r[0]!=='M'&&r[0]!=='X'&&r[0]!=='-')bad.push('start codon changed');
+  let s=0,u=0,dr=0,da=lost&&!x.prot.endsWith('*')?lost:0,ir=0,ia=0;if(da)dr++;
+  // drop columns that are gaps in both rows (they come from another fish's insertion)
+  const RR=[],rr=[];for(let i=0;i<end;i++)if(R[i]!=='-'||r[i]!=='-'){RR.push(R[i]);rr.push(r[i])}
+  for(let i=0;i<rr.length;i++){const a=RR[i],b=rr[i];
+    if(b==='-'){da++;if(rr[i-1]!=='-')dr++}
+    else if(a==='-'){ia++;if(RR[i-1]!=='-')ir++}
+    else if(b==='X')u++;else if(a!==b)s++}
+  if(s)p.push(pl(s,'substitution'));
+  if(dr)p.push(dr===1?`${da}-aa deletion`:`${dr} deletions (${da} aa)`);
+  if(ir)p.push(ir===1?`${ia}-aa insertion`:`${ir} insertions (${ia} aa)`);
+  if(u)p.push(`${pl(u,'unknown residue')} (X, unaligned bases)`);
+  if(!bad.length&&!p.length)return '<span class="ok">identical protein</span>';
+  return [...bad.map(b=>`<span class="bad">${b}</span>`),...p].join(', ');
+}
+function seqTab(g){
+  const t=txSel(g),el=$('#seqtab');if(!el)return;const fish=[['Surface',null],['Tinaja','t'],['Molino','m'],['Pachón','p']],hasCds=!!(t.cds&&t.cds.length);
+  const S={};for(const [n,k] of fish){S[n]={mrna:spliced(g,t.ex,k),cds:hasCds?spliced(g,t.cds,k):''};S[n].prot=hasCds?translate(S[n].cds):''}
+  const ref=S.Surface;
+  // protein used for the alignment: no final '*'; if the surface stop codon is unaligned (N) in a cave, its X is dropped too
+  for(const [n,k] of fish){const x=S[n];let q=x.prot.replace(/\*$/,'');
+    if(k&&hasCds&&ref.prot.endsWith('*')&&!x.prot.endsWith('*')&&q.endsWith('X')&&/N/.test(x.cds.slice(-3))&&q.length===ref.prot.length)q=q.slice(0,-1);
+    x.protA=q}
+  const A=hasCds?protAlign(['Surface','Tinaja','Molino','Pachon'],fish.map(([n])=>S[n].protA)):null;
+  const rows=fish.map(([n,k],fi)=>{const x=S[n];let note;
+    if(!hasCds)note='non-coding transcript';
+    else if(!k)note=`${x.prot.replace('*','').length} aa reference protein`;
+    else if(!A)note='not compared (protein too long to align in the browser)';
+    else note=protDiff(A.rows[0],A.rows[fi],x,ref);
+    return `<tr><td><b>${n}</b></td><td class="n">${x.mrna.length.toLocaleString()}</td><td class="n">${hasCds?x.cds.length.toLocaleString():'–'}</td><td>${note}</td><td><div class="cps"><button class="btn ghost" type="button" data-cp="${n}|mrna">mRNA</button>${hasCds?`<button class="btn ghost" type="button" data-cp="${n}|cds">CDS</button><button class="btn ghost" type="button" data-cp="${n}|prot">Protein</button>`:''}</div></td></tr>`}).join('');
+  el.innerHTML=`<p class="note" style="margin:0 0 8px">Transcript ${esc(t.acc)} (${esc(t.prod)}). Cave sequences are rebuilt from the surface sequence plus the SNPs and indels found in each cave assembly; bases that could not be aligned are written as N.</p>
+  <div class="scroll"><table class="stack"><thead><tr><th>Fish</th><th class="n">mRNA (nt)</th><th class="n">CDS (nt)</th><th>Protein vs surface</th><th>Copy as FASTA</th></tr></thead><tbody>${rows}</tbody></table></div><span class="note" id="cpmsg2" aria-live="polite"></span>
+  ${hasCds?'<h3 style="margin:18px 0 6px">Protein alignment</h3><div id="palign"></div>':''}`;
+  if(hasCds){const box=$('#palign');
+    if(!A)box.innerHTML='<p class="note">This protein is too long, or too different between fish, to align in the browser.</p>';
+    else{const title=`${g[1]} ${t.acc}`,txt=clustalText(A,title);
+      box.innerHTML=`<p class="note" style="margin:0 0 8px">Clustal-format alignment of the four proteins. Cave residues that differ from surface are coloured (<span class="vt">&nbsp;T&nbsp;</span> Tinaja, <span class="vm">&nbsp;M&nbsp;</span> Molino, <span class="vp">&nbsp;P&nbsp;</span> Pachón); X = codon with unaligned bases. Bottom line: <b>*</b> identical, <b>:</b> strongly similar, <b>.</b> weakly similar. Each cave protein is aligned to the surface protein and the alignments are merged on surface positions (for near-identical proteins this gives the same result as ClustalW). The "Protein vs surface" column above is counted from this alignment.</p>
+      ${(()=>{const BS=A.rows.slice(1).map(r=>blosum(A.rows[0],r)),self=BS[0].self,nm=['Tinaja','Molino','Pachón'];
+        const sub=x=>`<span${x.s<0?' class="bad"':''} title="BLOSUM62 ${x.s>0?'+':''}${x.s}">${x.a}${x.pos}${x.b}&nbsp;(${x.s>0?'+':''}${x.s})</span>`;
+        return `<div class="scroll"><table style="margin:0 0 8px"><thead><tr><th>Fish</th><th class="n">BLOSUM62 score</th><th class="n">% of surface self-score</th><th>Substitutions (surface residue, position, cave residue; BLOSUM62 value)</th></tr></thead><tbody>
+        <tr><td><b>Surface</b></td><td class="n">${self.toLocaleString()}</td><td class="n">100%</td><td class="note" style="margin:0">reference (protein scored against itself)</td></tr>
+        ${BS.map((b,i)=>`<tr><td><b>${nm[i]}</b></td><td class="n">${b.score.toLocaleString()}</td><td class="n">${self?(100*b.score/self).toFixed(1):'–'}%</td><td>${b.subs.length?b.subs.slice(0,40).map(sub).join(', ')+(b.subs.length>40?` and ${b.subs.length-40} more`:''):'<span class="note">none</span>'}</td></tr>`).join('')}</tbody></table></div>
+        <p class="note" style="margin:0 0 8px">BLOSUM62 with BLAST gap costs (a gap of length L costs 11 + L). Positive substitution values are conservative (similar amino acids), negative ones (red) are radical. X residues (unaligned bases) score 0. The alignment itself is also computed with BLOSUM62.</p>`})()}
+      <div class="cps" style="margin-bottom:8px"><button class="btn ghost" type="button" id="alncp">Copy alignment</button><button class="btn ghost" type="button" id="alndl">Download alignment</button><span class="note" id="alnmsg" aria-live="polite"></span></div>
+      <div class="aln">${alnHtml(A,['','vt','vm','vp'])}</div>`;
+      $('#alncp').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(txt);$('#alnmsg').textContent='Copied.'}catch{$('#alnmsg').textContent='Copy was blocked by the browser.'}});
+      $('#alndl').addEventListener('click',async()=>{const base=`${g[1]}_${t.acc}_protein`;
+        if(DL){try{await DL.save({filename:base+'.aln.txt',data:txt});$('#alnmsg').textContent='Saved (Clustal format, .aln.txt).'}
+          catch(e){$('#alnmsg').textContent=e?.code==='declined'?'Download cancelled.':e?.code==='rate_limited'?'Please wait a moment and try again.':'Download is not available here; use Copy alignment instead.'}return}
+        const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/plain'}));a.download=base+'.aln';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)})}}
+  el.querySelectorAll('[data-cp]').forEach(b=>b.addEventListener('click',async()=>{const [n,w]=b.dataset.cp.split('|');const seq=S[n][w].replace(/\*$/,'');
+    const fa=`>${g[1]}_${t.acc}_${w==='prot'?'protein':w}_${n}\n${(seq.match(/.{1,70}/g)||[]).join('\n')}`;
+    try{await navigator.clipboard.writeText(fa);$('#cpmsg2').textContent=`Copied ${n} ${w==='prot'?'protein':w.toUpperCase()}.`}catch{$('#cpmsg2').textContent='Copy was blocked by the browser.'}}));
+}
+// ---------- genomic context ----------
+let CTX=null,CTXP=null;
+function loadCtx(){return CTXP||(CTXP=Promise.all([unz('data/context.json'),unz('data/caveloc.json')]).then(([x,c])=>{CTX=x;CTX.byChr={};CTX.byId={};for(const r of x.genes){(CTX.byChr[r[2]]??=[]).push(r);CTX.byId[r[0]]=r}CTX.inIdx=new Set(IDX.map(i=>i[0]));
+  CTX.cave=c;CTX.caveSeq={};for(const k of['t','m','p']){const bs={};for(const [id,v] of Object.entries(c[k]))(bs[v[0]]??=[]).push([id,...v]);CTX.caveSeq[k]=bs}}))}
+function drawCtx(g){
+  const cs=$('#chroms svg'),ns=$('#nbh svg');if(!cs||!ns||!CTX)return;
+  const len=CTX.chrlen,maxL=Math.max(...Object.values(len)),W=cs.clientWidth,H=cs.clientHeight,step=W/25,bw=Math.min(18,step*.55);
+  let h='';for(let n=1;n<=25;n++){const L=len[n],bh=(L/maxL)*(H-26),x=step*n-step/2-bw/2,y=H-18-bh,on=n===g[3];
+    h+=`<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="${bw/2}" fill="${on?'var(--sf)':'var(--line)'}"/>${(step>=18||on||n===1||n%5===0)?`<text x="${x+bw/2}" y="${H-4}" font-size="11" text-anchor="middle" fill="${on?'var(--ink)':'var(--mute)'}" font-weight="${on?600:400}">${n}</text>`:''}`;
+    if(on){const yy=y+bh*((g[4]+g[5])/2/L);h+=`<line x1="${x-5}" x2="${x+bw+5}" y1="${yy}" y2="${yy}" stroke="var(--both)" stroke-width="3"/>`}}
+  cs.innerHTML=h;
+  // neighbourhood
+  const win=+$('#win').value,mid=(g[4]+g[5])/2,L=len[g[3]];let lo=Math.max(0,mid-win/2),hi=Math.min(L,lo+win);lo=Math.max(0,hi-win);
+  const NW=ns.clientWidth,NH=ns.clientHeight,X=p=>(p-lo)/(hi-lo)*NW,all=CTX.byChr[g[3]]||[];g.win=[lo,hi,win];
+  let o='';const by=34;
+  o+=`<rect x="0" y="4" width="${NW}" height="10" rx="5" fill="var(--line)"/><rect x="${lo/L*NW}" y="1" width="${Math.max(3,(hi-lo)/L*NW)}" height="16" rx="3" fill="none" stroke="var(--both)" stroke-width="2"/>`;
+  o+=`<text x="0" y="${by-6}" font-size="11" fill="var(--mute)">${(lo/1e6).toFixed(2)} Mb</text><text x="${NW}" y="${by-6}" font-size="11" fill="var(--mute)" text-anchor="end">${(hi/1e6).toFixed(2)} Mb</text>`;
+  o+=`<line x1="0" x2="${NW}" y1="${by+4}" y2="${by+4}" stroke="var(--line)"/>`;
+  const inWin=all.filter(r=>r[4]>=lo&&r[3]<=hi).sort((a,b)=>a[3]-b[3]),LANE=30,MAXL=14;
+  // pack genes into rows; each gene reserves room for its own label so nothing overlaps
+  const pack=labelRule=>{const lanes=[],place=[];let skipped=0;
+    for(const r of inWin){const me=r[0]===g[0],x1=Math.max(0,X(r[3])),x2=Math.min(NW,X(r[4])),showLab=!!r[1]&&labelRule(r,me),lab=showLab?r[1].length*7.2+8:0,lx=showLab?Math.max(0,Math.min(x1,NW-lab)):x1,start=Math.min(x1,lx),end=Math.max(x2,lx+lab)+(showLab?8:2);
+      let li=lanes.findIndex(e=>e<=start);if(li<0){if(lanes.length>=MAXL){skipped++;continue}li=lanes.length;lanes.push(0)}
+      lanes[li]=end;place.push({r,li,x1,x2,showLab,lab,me,lx})}
+    return {lanes:lanes.length,place,skipped}};
+  let P=pack((r,me)=>me||r[6]<=1);
+  if(P.skipped)P=pack((r,me)=>me||r[6]===0);
+  if(P.skipped)P=pack((r,me)=>me);
+  const needH=by+18+Math.max(1,P.lanes)*LANE;$('#nbh').style.height=needH+'px';
+  for(const {r,li,x1,x2,showLab,lab,me,lx} of P.place){
+    const y=by+14+li*LANE,c=me?'var(--both)':r[6]===0?'var(--sf)':r[6]===1?'var(--mute)':'var(--line)',w=Math.max(x2-x1,2),ah=Math.min(6,w),click=CTX.inIdx.has(r[0])&&!me;
+    const arrow=r[5]>0?`<path d="M${x1} ${y} h${w-ah} l${ah} 5 l${-ah} 5 h${-(w-ah)} z" fill="${c}"/>`:`<path d="M${x2} ${y} h${-(w-ah)} l${-ah} 5 l${ah} 5 h${w-ah} z" fill="${c}"/>`;
+    const tx=lx;
+    o+=`<g ${click?`data-go="${esc(r[0])}" style="cursor:pointer"`:''}><title>${esc(r[1])} (${r[5]>0?'+':'−'} strand, ${((r[4]-r[3]+1)/1000).toFixed(1)} kb)</title>${arrow}${showLab?`<text x="${Math.max(0,tx)}" y="${y+23}" font-size="11.5" fill="${me?'var(--both)':'var(--ink)'}" font-weight="${me?600:400}">${esc(r[1])}</text>`:''}<rect x="${x1}" y="${y-2}" width="${Math.max(w,lab)}" height="28" fill="transparent"/></g>`}
+  if(P.skipped)o+=`<text x="${NW}" y="${needH-4}" font-size="11" fill="var(--mute)" text-anchor="end">${P.skipped} more genes not drawn — use a smaller window</text>`;
+  else if(P.place.some(x=>!x.showLab&&x.r[6]<=1))o+=`<text x="${NW}" y="${by-6+14}" font-size="11" fill="var(--mute)" text-anchor="end"></text>`;
+  ns.innerHTML=o;
+  ns.querySelectorAll('[data-go]').forEach(e=>e.addEventListener('click',()=>{location.hash='g'+e.dataset.go}));
+  // nearest protein-coding neighbours
+  const pc=all.filter(r=>r[6]===0&&r[0]!==g[0]),gap=r=>r[4]<g[4]?g[4]-r[4]:r[3]-g[5];
+  const up=pc.filter(r=>r[4]<g[4]).sort((a,b)=>gap(a)-gap(b)).slice(0,4),dn=pc.filter(r=>r[3]>g[5]).sort((a,b)=>gap(a)-gap(b)).slice(0,4);
+  const D=Object.fromEntries(IDX.map(i=>[i[0],i[2]]));
+  const item=(r,side)=>`<a href="#g${esc(r[0])}"><b>${esc(r[1])}</b><span style="color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(D[r[0]]||'')}</span><small>${side} ${Math.max(0,gap(r)/1000).toFixed(gap(r)<10000?1:0)} kb</small></a>`;
+  drawSyn(g);
+  $('#nbl').innerHTML=[...up.reverse().map(r=>item(r,'←')),...dn.map(r=>item(r,'→'))].join('')||'<span class="note">No other protein-coding genes on this chromosome.</span>';
+}
+function drawSyn(g){
+  const sv=$('#syn svg');if(!sv||!CTX||!g.win)return;const [lo,hi,win]=g.win,W=sv.clientWidth,H=sv.clientHeight,BH=10;
+  const surf=(CTX.byChr[g[3]]||[]).filter(r=>r[4]>=lo&&r[3]<=hi&&r[6]<=1),sX=p=>(p-lo)/(hi-lo)*W,surfIds=new Set(surf.map(r=>r[0]));
+  const lab=v=>typeof v==='number'?'chr'+v:v;let o='',notes=[];const SH=H/3;
+  CAVES.forEach(([k,name,col],i)=>{
+    const ys=i*SH+24,yc=i*SH+SH-30;
+    o+=`<text x="0" y="${ys-BH/2-5}" font-size="11.5" fill="var(--sf)" font-weight="600">Surface chr${g[3]}</text><line x1="0" x2="${W}" y1="${ys}" y2="${ys}" stroke="var(--line)"/>`;
+    o+=`<text x="0" y="${yc+BH/2+13}" font-size="11.5" fill="${col}" font-weight="600">${name}</text><line x1="0" x2="${W}" y1="${yc}" y2="${yc}" stroke="var(--line)"/>`;
+    if(i)o+=`<line x1="0" x2="${W}" y1="${i*SH}" y2="${i*SH}" stroke="var(--line)" stroke-dasharray="3 4"/>`;
+    for(const r of surf){const me=r[0]===g[0];o+=`<rect x="${sX(r[3])}" y="${ys-BH/2}" width="${Math.max(2,sX(r[4])-sX(r[3]))}" height="${BH}" fill="${me?'var(--both)':'var(--sy-gene)'}" opacity="${me||r[6]===0?1:.55}"><title>${esc(r[1])}</title></rect>`}
+    const me=CTX.cave[k][g[0]];
+    if(!me){notes.push(`<b>${name}:</b> ${esc(g[1])} was not found in this assembly, so there is no window to compare.`);o+=`<text x="${W/2}" y="${yc+4}" font-size="12" text-anchor="middle" fill="var(--mute)">${esc(g[1])} not found in ${name}</text>`;return}
+    const [seq,a,b,str]=me,mid=(a+b)/2,clo=mid-win/2,chi=mid+win/2,flip=str!==(g[6]==='+'?1:-1);
+    const cX=p=>{const f=(p-clo)/(chi-clo);return (flip?1-f:f)*W};
+    const inCave=(CTX.caveSeq[k][seq]||[]).filter(v=>v[3]>=clo&&v[2]<=chi),away=[],lost=[];
+    for(const r of surf){const v=CTX.cave[k][r[0]];if(!v){if(r[6]===0)lost.push(r[1]);continue}
+      if(v[0]!==seq||v[2]<clo||v[1]>chi){if(r[6]===0)away.push(`${r[1]} (${lab(v[0])})`);continue}
+      const s1=sX(r[3]),s2=sX(r[4]),c1=cX(v[1]),c2=cX(v[2]),inv=(v[3]*(flip?-1:1))!==r[5],meR=r[0]===g[0];
+      o+=`<path d="M${s1} ${ys+BH/2} L${s2} ${ys+BH/2} L${Math.max(c1,c2)} ${yc-BH/2} L${Math.min(c1,c2)} ${yc-BH/2} Z" fill="${inv?'var(--sy-inv)':'var(--sy-col)'}" opacity="${inv?(meR?.75:.5):(meR?.6:.28)}"><title>${esc(r[1])}: ${esc(lab(v[0]))}:${v[1].toLocaleString()}–${v[2].toLocaleString()}${inv?' (inverted)':''}</title></path>`}
+    for(const v of inCave){const info=CTX.byId[v[0]];if(!info||info[6]>1)continue;const fromHere=surfIds.has(v[0]),meB=v[0]===g[0];
+      const x1=Math.min(cX(v[2]),cX(v[3])),x2=Math.max(cX(v[2]),cX(v[3]));
+      o+=`<rect x="${x1}" y="${yc-BH/2}" width="${Math.max(2,x2-x1)}" height="${BH}" fill="${meB?'var(--both)':fromHere?'var(--sy-gene)':'var(--bg)'}" stroke="${fromHere||meB?'none':'var(--mute)'}" stroke-width="1.5" opacity="${meB||!fromHere||info[6]===0?1:.55}" ${!fromHere&&CTX.inIdx.has(v[0])?`data-go="${esc(v[0])}" style="cursor:pointer"`:''}><title>${esc(info[1])}${fromHere?'':` — from surface chr${info[2]}:${info[3].toLocaleString()}`}</title></rect>`}
+    o+=`<text x="${W}" y="${yc+BH/2+13}" font-size="11" text-anchor="end" fill="var(--mute)">${esc(lab(seq))}:${(Math.max(0,clo)/1e6).toFixed(2)}–${(chi/1e6).toFixed(2)} Mb${flip?' (shown reversed)':''}</text>`;
+    const foreign=inCave.filter(v=>!surfIds.has(v[0])&&CTX.byId[v[0]]?.[6]===0).map(v=>CTX.byId[v[0]][1]);
+    const parts=[];if(away.length)parts.push(`elsewhere: ${away.slice(0,8).map(esc).join(', ')}${away.length>8?` and ${away.length-8} more`:''}`);
+    if(lost.length)parts.push(`not found: ${lost.slice(0,8).map(esc).join(', ')}${lost.length>8?` and ${lost.length-8} more`:''}`);
+    if(foreign.length)parts.push(`inserted from other surface regions: ${foreign.slice(0,6).map(esc).join(', ')}${foreign.length>6?` and ${foreign.length-6} more`:''}`);
+    notes.push(`<b>${name}</b> (${esc(lab(seq))}${me[4]?', placed by the genome-wide search':''}): ${parts.length?parts.join('; '):'every protein-coding neighbour is in the same order around this gene.'}`);
+  });
+  sv.innerHTML=o;sv.querySelectorAll('[data-go]').forEach(e=>e.addEventListener('click',()=>{location.hash='g'+e.dataset.go}));
+  $('#synnote').innerHTML=notes.map(n=>`<p class="note">${n}</p>`).join('');
+}
+// ---------- start ----------
+unz('data/index.json').then(x=>{IDX=x;listHits();route();if(!cur)welcome()}).catch(e=>{$('#main').innerHTML=`<div class="empty">Could not load the gene index (${esc(e.message)}).</div>`});
+}
+</script>
+</body></html>
