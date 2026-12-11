@@ -38,7 +38,11 @@ main{padding:clamp(16px,3vw,36px);display:flex;flex-direction:column;gap:22px;ma
 .fig{position:relative;height:170px}.fig svg{position:absolute;inset:0;width:100%;height:100%}
 .legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mute);margin-top:8px}
 .legend .sy-out{outline:0!important}.legend .sy-out::before{box-shadow:inset 0 0 0 1.5px var(--mute)}
-.legend span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:5px;vertical-align:-2px;background:var(--c)}
+.legend .lgb{background:none;border:0;padding:1px 5px;margin:-1px -3px;border-radius:5px;cursor:pointer;color:inherit;font:inherit;font-size:13px}
+.legend .lgb:hover{background:var(--panel);color:var(--ink)}
+.legend .lgb[aria-pressed=false]{opacity:.45;text-decoration:line-through}
+.legend .lgb[aria-pressed=false]::before{background:transparent!important;box-shadow:inset 0 0 0 1.5px var(--line)!important}
+.legend span::before,.legend .lgb::before{content:"";display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:5px;vertical-align:-2px;background:var(--c)}
 .form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;align-items:end}
 .form label{font-size:13px;color:var(--mute);display:flex;flex-direction:column;gap:4px}
 .seg{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;min-height:44px}
@@ -221,7 +225,7 @@ function render(g){
   <div class="note" id="synnote"></div></section>
   <section class="card"><h3>Gene map</h3>
   <label class="chk" style="font-size:14px;color:var(--mute);display:flex;gap:8px;align-items:center">Transcript
-   <select id="tx" style="max-width:420px">${tx.map((t,i)=>`<option value="${i}">${esc(t.acc)} ${esc(t.prod).slice(0,60)}</option>`).join('')}</select></label>
+   <select id="tx" style="max-width:420px">${txOrder(g).map((i,k)=>`<option value="${i}"${k?'':' selected'}>${esc(tx[i].acc)}${CUR.test(tx[i].acc)?' (curated)':''} ${esc(tx[i].prod).slice(0,60)}</option>`).join('')}</select></label>
   <div class="fig" id="map"><svg role="img" aria-label="Gene map with cave difference tracks"></svg></div>
   <div class="legend"><span style="--c:color-mix(in srgb,var(--sf) 45%,var(--bg))">Exon, pale part = UTR</span><span style="--c:var(--sf)">Coding sequence (CDS)</span><span style="--c:var(--ti)">Tinaja difference</span><span style="--c:var(--mo)">Molino difference</span><span style="--c:var(--pa)">Pachón difference</span><span style="--c:var(--gap)">Not aligned (unverified)</span></div>
   <p class="note">Drawn: exons ±300 bp, −1 kb to +200 bp around each transcript start, and 1 kb up/downstream of the gene (the full 10 kb 5′ region is in the sequence viewer below); breaks mark skipped sequence. Click the map to jump to that part of the sequence.</p></section>
@@ -250,14 +254,15 @@ function render(g){
   </form><div id="cres"></div></div>
   </section>
   <section class="card"><h3>Sequence <span class="note" style="font-weight:400">surface + strand</span></h3>
-  <div class="legend" style="margin:0 0 10px"><span style="--c:var(--sf2)">Exon</span><span style="--c:var(--ti)">Tinaja</span><span style="--c:var(--mo)">Molino</span><span style="--c:var(--pa)">Pachón</span><span style="--c:var(--both)">Several caves (or insertion)</span><span style="--c:var(--gap)">Unverified</span><span style="--c:var(--prbg)">Selected primer or guide</span><span style="--c:var(--pam)">PAM of the selected guide</span><span style="--c:var(--cpg)">CpG island (underlined)</span><span style="--c:transparent" class="sy-out cdnleg">Start / stop codon (boxed)</span><span style="--c:transparent;outline:1.5px dashed var(--ink)" class="sy-out">TATA box</span></div>
+  <div class="legend" id="seqleg" style="margin:0 0 10px"></div>
+  <p class="note" style="margin:-4px 0 10px">Click a name above to show or hide it in the sequence — to look at one cave at a time, switch the other two off. The choice is remembered in this browser.</p>
   <p class="note" style="margin:-4px 0 10px"><b style="color:var(--ink)">ACGT</b> capitals are ordinary sequence; <span class="mono rp">acgt</span> small grey letters are repeats (transposable elements, simple repeats, low-complexity stretches) flagged by NCBI in the genome file. Both are real bases — the case only marks repetitiveness. Primers placed in repeats can bind many sites, so the primer finder skips them by default.</p>
   <div class="seq" id="seq"></div></section>`;
   const tsel=$('#tx');tsel.addEventListener('change',()=>{g.vi=null;g.custom=null;drawMap(g);drawSeq(g);seqTab(g)});
   $('#pf').addEventListener('submit',e=>{e.preventDefault();findPrimers(g)});
   $('#cf').addEventListener('submit',e=>{e.preventDefault();showGuides(g)});
   document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-selected',x===b));document.querySelectorAll('[data-panel]').forEach(p=>p.hidden=p.dataset.panel!==b.dataset.tab)}));
-  seqTab(g);
+  seqTab(g);drawSeqLegend(g);
   $('#win').addEventListener('change',()=>drawCtx(g));
   loadCtx().then(()=>{if(cur===g)drawCtx(g)}).catch(()=>{$('#nbl').textContent='Could not load genomic context.'});
   const ro2=new ResizeObserver(()=>{if(CTX)drawCtx(g)});ro2.observe($('#nbh'));ro2.observe($('#chroms'));ro2.observe($('#syn'));
@@ -265,6 +270,11 @@ function render(g){
   $('#map').addEventListener('click',e=>{const r=$('#map').getBoundingClientRect();const p=g.xToPos&&g.xToPos(e.clientX-r.left);if(p){setViewAt(g,p);drawSeq(g);$('#seq').scrollIntoView({behavior:'smooth',block:'start'})}});
   g.vi=null;g.custom=null;drawSeq(g);
 }
+// Curated RefSeq transcripts (NM_/NR_) come first, so one is the default; the rest keep the
+// annotation's own order, because Array.sort is stable. Most Astyanax genes have only Gnomon
+// predictions (XM_/XR_), so for them nothing changes.
+const CUR=/^N[MR]_/;
+function txOrder(g){return g.d.tx.map((t,i)=>i).sort((a,b)=>(CUR.test(g.d.tx[a].acc)?0:1)-(CUR.test(g.d.tx[b].acc)?0:1))}
 function txSel(g){return g.d.tx[+($('#tx')?.value||0)]||g.d.tx[0]}
 function drawMap(g){
   const s=$('#map svg');if(!s)return;const W=s.clientWidth,H=s.clientHeight,d=g.d,t=txSel(g);
@@ -297,6 +307,21 @@ function seqViews(g){
   return v;
 }
 function setViewAt(g,p){const v=seqViews(g);let best=1,bd=1e18;v.forEach((x,i)=>{const dd=p<x.a?x.a-p:p>x.b?p-x.b:0;if(dd<bd||(dd===bd&&x.no)){bd=dd;best=i}});g.vi=best;g.custom=null}
+// Which annotations the sequence viewer draws. Each is a button in its legend; the choice is kept
+// in this browser only (localStorage), so someone can look at one cave at a time.
+const SOPT=(()=>{const d={ex:1,t:1,m:1,p:1,gap:1,cpg:1,tata:1,cdn:1};
+  try{Object.assign(d,JSON.parse(localStorage.getItem('astyanax.seqopt')||'{}'))}catch{}return d})();
+const SEQLEG=[['ex','Exon','var(--sf2)',''],['t','Tinaja','var(--ti)',''],['m','Molino','var(--mo)',''],
+  ['p','Pachón','var(--pa)',''],['gap','Unverified','var(--gap)',''],['cpg','CpG island (underlined)','var(--cpg)',''],
+  ['cdn','Start / stop codon (boxed)','transparent','sy-out cdnleg'],['tata','TATA box','transparent','sy-out']];
+function drawSeqLegend(g){const el=$('#seqleg');if(!el)return;
+  el.innerHTML=SEQLEG.map(([k,label,c,cls])=>`<button type="button" class="lgb ${cls}" data-opt="${k}" aria-pressed="${!!SOPT[k]}" title="Show or hide this in the sequence below" style="--c:${c}">${esc(label)}</button>`).join('')
+    +`<span style="--c:var(--both)">Several caves (or insertion)</span><span style="--c:var(--prbg)">Selected primer or guide</span><span style="--c:var(--pam)">PAM of the selected guide</span>`;
+  el.querySelectorAll('[data-opt]').forEach(b=>b.addEventListener('click',()=>{
+    const k=b.dataset.opt;SOPT[k]=!SOPT[k];b.setAttribute('aria-pressed',String(!!SOPT[k]));
+    try{localStorage.setItem('astyanax.seqopt',JSON.stringify(SOPT))}catch{}
+    drawSeq(g)}));
+}
 function drawSeq(g){
   const d=g.d,t=txSel(g),ex=t.ex,el=$('#seq');if(!el)return;
   const V=seqViews(g),firstEx=1;if(g.vi==null||g.vi>=V.length)g.vi=firstEx;  const view=g.custom||V[g.vi];
@@ -333,19 +358,20 @@ function drawSeq(g){
       const flush=()=>{if(run)line+=prev?`<span class="${prev.split('|')[0]}" ${prev.split('|')[1]?`title="${esc(prev.split('|')[1])}"`:''}>${run}</span>`:run;run=''};
       const marks=[];
       for(let p=p0;p<=Math.min(p0+W-1,hi);p++){
-        const ch=s[p-a],m=d.mark[p]||{},ins=d.ins[p-1];
+        const ch=s[p-a],m=d.mark[p]||{},insAll=d.ins[p-1];
+        let ins=insAll&&Object.fromEntries(Object.entries(insAll).filter(([k])=>SOPT[k]));if(ins&&!Object.keys(ins).length)ins=null;
         let cls=[],tip='';
-        if(inEx(p))cls.push('ex');if(ch>='a')cls.push('rp');
-        const vs=['t','m','p'].filter(k=>m[k]&&m[k]!=='gap'),gs=['t','m','p'].filter(k=>m[k]==='gap');
+        if(SOPT.ex&&inEx(p))cls.push('ex');if(ch>='a')cls.push('rp');
+        const vs=['t','m','p'].filter(k=>SOPT[k]&&m[k]&&m[k]!=='gap'),gs=['t','m','p'].filter(k=>SOPT.gap&&SOPT[k]&&m[k]==='gap');
         const fmt=k=>m[k]==='D'?'deleted in '+CN[k]:CN[k]+': '+ch.toUpperCase()+' → '+m[k].slice(2);
         if(vs.length){cls.push(vs.length>1?'vb':'v'+vs[0]);tip=vs.map(fmt).join('; ')}
         else if(gs.length){cls.push('g');tip='Not aligned in '+gs.map(k=>CN[k]).join(' and ')}
         if(ins){cls.push('ins');tip+=(tip?'; ':'')+Object.entries(ins).map(([k,v])=>`${v.length} bp inserted before this base in ${CN[k]} (${v.length>20?v.slice(0,20)+'…':v})`).join('; ')}
-        if(cpgAll.has(p))cls.push('cpg');if(tataAll.has(p))cls.push('tata');if(cdnSet.has(p))cls.push('cdn');
+        if(SOPT.cpg&&cpgAll.has(p))cls.push('cpg');if(SOPT.tata&&tataAll.has(p))cls.push('tata');if(SOPT.cdn&&cdnSet.has(p))cls.push('cdn');
         if(hp.has(p))cls.push('pam');else if(hl.has(p))cls.push('pf');
         const key=cls.join(' ')+(tip?'|'+tip.replace(/\|/g,''):'');
         if(key!==prev){flush();prev=key}run+=ch;
-        if(exStart[p])marks.push(exStart[p]);if(tssMark[p])marks.push(tssMark[p]);if(cdnMark[p])marks.push(cdnMark[p]);
+        if(exStart[p])marks.push(exStart[p]);if(tssMark[p])marks.push(tssMark[p]);if(SOPT.cdn&&cdnMark[p])marks.push(cdnMark[p]);
       }
       flush();
       out+=`<div class="row"><span class="p">${p0.toLocaleString()}</span>${line}${marks.length?`<span class="exm"> ${esc(marks.join(' · '))}</span>`:''}</div>`;
