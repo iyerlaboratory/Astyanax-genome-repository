@@ -63,6 +63,7 @@ code,.mono{font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:13px}
 .exchips{display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x proximity;padding:4px 2px;flex:1;scrollbar-width:thin}
 .exc{flex:none;scroll-snap-align:center;border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:0 14px;min-height:38px;cursor:pointer;font-size:14px;white-space:nowrap}
 .exc[aria-pressed=true]{background:var(--sf);border-color:var(--sf);color:#fff;font-weight:600}
+.cdn{outline:1.5px solid var(--sf);outline-offset:-1px;font-weight:600}.legend .cdnleg::before{box-shadow:inset 0 0 0 1.5px var(--sf)}
 .cpg{text-decoration:underline 2px var(--cpg);text-underline-offset:3px}.tata{outline:1.5px dashed var(--ink);outline-offset:-1px}.tss{color:var(--cpgd);font-family:'IBM Plex Sans',system-ui,sans-serif;font-size:12px;font-weight:600}
 .exm{color:var(--sf);font-family:'IBM Plex Sans',system-ui,sans-serif;font-size:12px;font-weight:600}.pf{outline:2px solid var(--pr);outline-offset:-1px;background:var(--prbg)}.pam{background:var(--pam);color:light-dark(#4a2a2f,#f0dadd);font-weight:600}
 .note{font-size:13px;color:var(--mute);margin:8px 0 0}
@@ -249,7 +250,7 @@ function render(g){
   </form><div id="cres"></div></div>
   </section>
   <section class="card"><h3>Sequence <span class="note" style="font-weight:400">surface + strand</span></h3>
-  <div class="legend" style="margin:0 0 10px"><span style="--c:var(--sf2)">Exon</span><span style="--c:var(--ti)">Tinaja</span><span style="--c:var(--mo)">Molino</span><span style="--c:var(--pa)">Pachón</span><span style="--c:var(--both)">Several caves (or insertion)</span><span style="--c:var(--gap)">Unverified</span><span style="--c:var(--prbg)">Selected primer or guide</span><span style="--c:var(--pam)">PAM of the selected guide</span><span style="--c:var(--cpg)">CpG island (underlined)</span><span style="--c:transparent;outline:1.5px dashed var(--ink)" class="sy-out">TATA box</span></div>
+  <div class="legend" style="margin:0 0 10px"><span style="--c:var(--sf2)">Exon</span><span style="--c:var(--ti)">Tinaja</span><span style="--c:var(--mo)">Molino</span><span style="--c:var(--pa)">Pachón</span><span style="--c:var(--both)">Several caves (or insertion)</span><span style="--c:var(--gap)">Unverified</span><span style="--c:var(--prbg)">Selected primer or guide</span><span style="--c:var(--pam)">PAM of the selected guide</span><span style="--c:var(--cpg)">CpG island (underlined)</span><span style="--c:transparent" class="sy-out cdnleg">Start / stop codon (boxed)</span><span style="--c:transparent;outline:1.5px dashed var(--ink)" class="sy-out">TATA box</span></div>
   <p class="note" style="margin:-4px 0 10px"><b style="color:var(--ink)">ACGT</b> capitals are ordinary sequence; <span class="mono rp">acgt</span> small grey letters are repeats (transposable elements, simple repeats, low-complexity stretches) flagged by NCBI in the genome file. Both are real bases — the case only marks repetitiveness. Primers placed in repeats can bind many sites, so the primer finder skips them by default.</p>
   <div class="seq" id="seq"></div></section>`;
   const tsel=$('#tx');tsel.addEventListener('change',()=>{g.vi=null;g.custom=null;drawMap(g);drawSeq(g);seqTab(g)});
@@ -303,6 +304,19 @@ function drawSeq(g){
   const exS=[...ex].sort((x,y)=>x[0]-y[0]),NE=exS.length,exNo=i=>g[6]==='-'?NE-i:i+1;
   const exStart={};exS.forEach((e,i)=>{const n=exNo(i),plus=g[6]!=='-',st=plus?e[0]:e[1],en=plus?e[1]:e[0];exStart[st]=(exStart[st]?exStart[st]+' · ':'')+`exon ${n} start`;exStart[en]=(exStart[en]?exStart[en]+' · ':'')+`exon ${n} end`});
   const cpgAll=new Set(),tataAll=new Set(),tssMark={};for(const P of g.prom||[]){P.cpgSet.forEach(x=>cpgAll.add(x));P.tataSet.forEach(x=>tataAll.add(x));tssMark[P.tss]=`TSS ${g[6]==='-'?'◂':'▸'} promoter ${P.no}`}
+  // start and stop codons of the selected transcript, in transcription order (RefSeq CDS includes the stop)
+  const cdnSet=new Set(),cdnMark={};
+  if(t.cds&&t.cds.length){const cs=[...t.cds].sort((x,y)=>x[0]-y[0]),B=g.B||(g.B=baseAt(d)),fwd=g[6]!=='-';
+    const take=(n,fromLow)=>{const out=[];let i=fromLow?0:cs.length-1;
+      while(out.length<n&&i>=0&&i<cs.length){const [a,b]=cs[i];
+        if(fromLow){for(let q=a;q<=b&&out.length<n;q++)out.push(q);i++}
+        else{for(let q=b;q>=a&&out.length<n;q--)out.push(q);i--}}
+      return out};
+    const letters=ps=>ps.map(q=>{const c=(B[q]||'N').toUpperCase();return fwd?c:(RC[c]||'N')}).join('');
+    const st=take(3,fwd),sp=take(3,!fwd).reverse(); // both in transcription order
+    // a few predicted (XM_) models are partial, so the first or last codon is not canonical: say so
+    if(st.length===3){const c=letters(st);st.forEach(q=>cdnSet.add(q));cdnMark[st[0]]=c==='ATG'?'start codon ATG':`CDS starts ${c} (not ATG)`}
+    if(sp.length===3){const c=letters(sp);sp.forEach(q=>cdnSet.add(q));cdnMark[sp[0]]=['TAA','TAG','TGA'].includes(c)?'stop codon '+c:`CDS ends ${c} (not a stop codon)`}}
   const hl=new Set();if(picked)for(const [a,b] of picked.gpos)for(let p=a;p<=b;p++)hl.add(p);
   const hp=new Set();if(picked?.ppos)for(let p=picked.ppos[0];p<=picked.ppos[1];p++)hp.add(p);
   // navigator
@@ -327,11 +341,11 @@ function drawSeq(g){
         if(vs.length){cls.push(vs.length>1?'vb':'v'+vs[0]);tip=vs.map(fmt).join('; ')}
         else if(gs.length){cls.push('g');tip='Not aligned in '+gs.map(k=>CN[k]).join(' and ')}
         if(ins){cls.push('ins');tip+=(tip?'; ':'')+Object.entries(ins).map(([k,v])=>`${v.length} bp inserted before this base in ${CN[k]} (${v.length>20?v.slice(0,20)+'…':v})`).join('; ')}
-        if(cpgAll.has(p))cls.push('cpg');if(tataAll.has(p))cls.push('tata');
+        if(cpgAll.has(p))cls.push('cpg');if(tataAll.has(p))cls.push('tata');if(cdnSet.has(p))cls.push('cdn');
         if(hp.has(p))cls.push('pam');else if(hl.has(p))cls.push('pf');
         const key=cls.join(' ')+(tip?'|'+tip.replace(/\|/g,''):'');
         if(key!==prev){flush();prev=key}run+=ch;
-        if(exStart[p])marks.push(exStart[p]);if(tssMark[p])marks.push(tssMark[p]);
+        if(exStart[p])marks.push(exStart[p]);if(tssMark[p])marks.push(tssMark[p]);if(cdnMark[p])marks.push(cdnMark[p]);
       }
       flush();
       out+=`<div class="row"><span class="p">${p0.toLocaleString()}</span>${line}${marks.length?`<span class="exm"> ${esc(marks.join(' · '))}</span>`:''}</div>`;
